@@ -8,11 +8,25 @@ function cmd(info, func) {
 
     data.function = func;
 
-    if (!data.dontAddCommandList) data.dontAddCommandList = false;
-    if (!info.desc) info.desc = '';
-    if (!data.fromMe) data.fromMe = false;
-    if (!info.category) data.category = 'misc';
-    if (!info.filename) data.filename = 'Not Provided';
+    if (!data.dontAddCommandList) {
+        data.dontAddCommandList = false;
+    }
+
+    if (!info.desc) {
+        info.desc = '';
+    }
+
+    if (!data.fromMe) {
+        data.fromMe = false;
+    }
+
+    if (!info.category) {
+        data.category = 'misc';
+    }
+
+    if (!info.filename) {
+        data.filename = 'Not Provided';
+    }
 
     commands.push(data);
 
@@ -21,12 +35,11 @@ function cmd(info, func) {
 
 export {
     cmd,
+    cmd as AddCommand,
+    cmd as Function,
+    cmd as Module,
     commands
 };
-
-export const AddCommand = cmd;
-export const Function = cmd;
-export const Module = cmd;
 
 export default {
     cmd,
