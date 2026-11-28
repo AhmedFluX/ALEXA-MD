@@ -1,36 +1,29 @@
 
-/**
- * 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃
- * ᴄᴇɴᴛʀᴀʟ ᴄᴏɴꜰɪɢᴜʀᴀᴛɪᴏɴ
- * © 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ
- */
-
-import dotenv from 'dotenv';
-
-dotenv.config();
+// config.js - Centralized Configuration
+import 'dotenv/config';
 
 const config = {
-    // ᴍᴏɴɢᴏᴅʙ ᴄᴏɴꜰɪɢᴜʀᴀᴛɪᴏɴ
+    // MongoDB Configuration
     MONGODB_URL: process.env.MONGODB_URL || 'mongodb+srv://jawadmd:irfanmd@cluster0.cqcxhti.mongodb.net/?appName=Cluster0',
 
+    // Database Name
     DB_NAME: process.env.DB_NAME || 'jawadmd-x0',
 
-    // ᴅᴀᴛᴀʙᴀꜱᴇ ᴄᴏʟʟᴇᴄᴛɪᴏɴꜱ
+    // Collections Configuration
     COLLECTIONS: {
         SESSIONS: 'whatsapp_sessions',
         NUMBERS: 'active_numbers',
         CONFIGS: 'bot_configs'
     },
 
-    // ʙᴏᴛ ꜱᴇᴛᴛɪɴɢꜱ
+    // Bot Configuration
     AUTO_VIEW_STATUS: 'true',
     AUTO_RECORDING: 'false',
     AUTO_REACT: 'false',
     AUTO_TYPING: 'false',
     ALWAYS_ONLINE: 'false',
-
-    VERSION: '1.0.0 вᴇᴛᴀ',
-    DESCRIPTION: '© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ',
+    VERSION: '1.0.0 Bᴇᴛᴀ',
+    DESCRIPTION: '*© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ*',
 
     ANTI_DELETE_PATH: 'inbox',
     ANTI_DELETE: 'false',
@@ -44,39 +37,30 @@ const config = {
     GOODBYE: 'false',
 
     WELCOME_MESSAGE:
-        '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-        '┃ ᴡᴇʟᴄᴏᴍᴇ, @user! ✨\n' +
-        '┃ ᴇɴᴊᴏʏ ʏᴏᴜʀ ꜱᴛᴀʏ.\n' +
-        '╰━━━━━━━━━━━━━━╯',
+        '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 👋 ᴡᴇʟᴄᴏᴍᴇ, @user!\n┃ 🎉 ᴡᴇ\'ʀᴇ ɢʟᴀᴅ ʏᴏᴜ\'ʀᴇ ʜᴇʀᴇ.\n┃ 💎 ᴇɴᴊᴏʏ ʏᴏᴜʀ sᴛᴀʏ!\n╰━━━━━━━━━━╯*',
 
     GOODBYE_MESSAGE:
-        '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-        '┃ ɢᴏᴏᴅʙʏᴇ, @user! 👋\n' +
-        '┃ ʏᴏᴜ ᴡɪʟʟ ʙᴇ ᴍɪꜱꜱᴇᴅ.\n' +
-        '╰━━━━━━━━━━━━━━╯',
+        '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 👋 ɢᴏᴏᴅʙʏᴇ, @user!\n┃ 💫 ᴛʜᴀɴᴋ ʏᴏᴜ ғᴏʀ ʙᴇɪɴɢ ᴡɪᴛʜ ᴜs.\n┃ ❤️ ᴛᴀᴋᴇ ᴄᴀʀᴇ!\n╰━━━━━━━━━━╯*',
 
     ADMIN_ACTION: 'false',
     MODE: 'public',
     PREFIX: '.',
+
     ANTI_CALL: 'false',
 
     REJECT_MSG:
-        '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-        '┃ ᴄᴀʟʟ ʀᴇᴊᴇᴄᴛᴇᴅ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ 📵\n' +
-        '╰━━━━━━━━━━━━━━╯',
+        '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 📵 ᴄᴀʟʟ ʀᴇᴊᴇᴄᴛᴇᴅ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ.\n┃ ⚠️ ᴘʟᴇᴀsᴇ sᴇɴᴅ ᴀ ᴍᴇssᴀɢᴇ ɪɴsᴛᴇᴀᴅ.\n╰━━━━━━━━━━╯*',
 
     READ_MESSAGE: 'false',
     AUTO_STATUS_SEEN: 'true',
     OWNER_REACT: 'false',
 
-    // ᴏᴡɴᴇʀ ʀᴇᴀᴄᴛɪᴏɴꜱ
     OWNER_EMOJIS: [
         '❤️', '🧡', '💛', '💚', '🩵', '💙', '💜', '🩷',
         '🤎', '🖤', '🩶', '🤍', '❤️‍🔥', '❤️‍🩹', '❣️',
         '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '♥️'
     ],
 
-    // ʀᴇᴀᴄᴛɪᴏɴ ᴇᴍᴏᴊɪꜱ
     REACT_EMOJIS: [
         '❤️','🔥','👏','😮','😢','👍','🎉','🙏','😍','😊','🥰','💕','🤩','✨','😎','🥳','🙌',
         '💖','💗','💓','💞','💘','💝','💟','❣️','♥️','❤️‍🔥','❤️‍🩹',
@@ -100,36 +84,37 @@ const config = {
         '🧿','🪬','💎','👑','🏰','🗝️'
     ],
 
-    // ʙᴏᴛ ɪᴅᴇɴᴛɪᴛʏ
+    // Bot Identity
     BOT_NAME: '𝐀𝐋𝐄𝐗𝐀-𝐌𝐃',
     OWNER_NAME: '𝐀ⱶ֟ؖ۬꧊ᴍᴇᴅ',
     OWNER_NUMBER: '923368414082',
     DEV: '923368414082',
-
     IK_IMAGE_PATH: './lib/alexa.jpg',
     BOT_IMAGE: 'https://files.catbox.moe/x2f099.jpg',
 
-    // ꜱʏꜱᴛᴇᴍ ꜱᴇᴛᴛɪɴɢꜱ
+    // System Configuration
     MAX_RETRIES: 3,
     OTP_EXPIRY: 300000,
     BANNED: [],
-
     SUDO: [
         '923368414082@s.whatsapp.net'
     ],
 
-    // ᴅᴇꜰᴀᴜʟᴛ ᴜꜱᴇʀ ꜱᴇᴛᴛɪɴɢꜱ
+    // Default Settings Template
     DEFAULT_SETTINGS: {
+        // Status & View Settings
         AUTO_VIEW_STATUS: 'true',
         AUTO_STATUS_SEEN: 'true',
         READ_MESSAGE: 'false',
 
+        // Auto Actions
         AUTO_RECORDING: 'false',
         AUTO_REACT: 'false',
         AUTO_TYPING: 'false',
         ALWAYS_ONLINE: 'false',
         OWNER_REACT: 'false',
 
+        // Anti Features
         ANTI_DELETE: 'false',
         ANTI_DELETE_PATH: 'inbox',
         ANTI_EDIT: 'false',
@@ -137,32 +122,27 @@ const config = {
         ANTI_CALL: 'false',
         ANTI_LINK: 'true',
 
+        // Group Events
         WELCOME: 'false',
         GOODBYE: 'false',
         ADMIN_ACTION: 'false',
 
+        // Message Templates
         WELCOME_MESSAGE:
-            '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-            '┃ ᴡᴇʟᴄᴏᴍᴇ, @user! ✨\n' +
-            '┃ ᴇɴᴊᴏʏ ʏᴏᴜʀ ꜱᴛᴀʏ.\n' +
-            '╰━━━━━━━━━━━━━━╯',
+            '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 👋 ᴡᴇʟᴄᴏᴍᴇ, @user!\n┃ 🎉 ᴡᴇ\'ʀᴇ ɢʟᴀᴅ ʏᴏᴜ\'ʀᴇ ʜᴇʀᴇ.\n┃ 💎 ᴇɴᴊᴏʏ ʏᴏᴜʀ sᴛᴀʏ!\n╰━━━━━━━━━━╯*',
 
         GOODBYE_MESSAGE:
-            '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-            '┃ ɢᴏᴏᴅʙʏᴇ, @user! 👋\n' +
-            '┃ ʏᴏᴜ ᴡɪʟʟ ʙᴇ ᴍɪꜱꜱᴇᴅ.\n' +
-            '╰━━━━━━━━━━━━━━╯',
+            '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 👋 ɢᴏᴏᴅʙʏᴇ, @user!\n┃ 💫 ᴛʜᴀɴᴋ ʏᴏᴜ ғᴏʀ ʙᴇɪɴɢ ᴡɪᴛʜ ᴜs.\n┃ ❤️ ᴛᴀᴋᴇ ᴄᴀʀᴇ!\n╰━━━━━━━━━━╯*',
 
         REJECT_MSG:
-            '╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n' +
-            '┃ ᴄᴀʟʟ ʀᴇᴊᴇᴄᴛᴇᴅ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ 📵\n' +
-            '╰━━━━━━━━━━━━━━╯',
+            '*╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮\n┃ 📵 ᴄᴀʟʟ ʀᴇᴊᴇᴄᴛᴇᴅ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ.\n┃ ⚠️ ᴘʟᴇᴀsᴇ sᴇɴᴅ ᴀ ᴍᴇssᴀɢᴇ ɪɴsᴛᴇᴀᴅ.\n╰━━━━━━━━━━╯*',
 
+        // Bot Identity
         VERSION: '1.0.0 Bᴇᴛᴀ',
         OWNER_NAME: '𝐀ⱶ֟ؖ۬꧊ᴍᴇᴅ',
         OWNER_NUMBER: '923368414082',
         DEV: '923368414082',
-        DESCRIPTION: '© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ',
+        DESCRIPTION: '*© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ*',
         STICKER_NAME: '𝐀𝐋𝐄𝐗𝐀-𝐌𝐃',
         MODE: 'public',
         PREFIX: '.',
@@ -177,6 +157,7 @@ const config = {
 
         OWNER_EMOJIS: ['❤️', '🔥', '👑', '⭐', '💎'],
 
+        // Lists
         BANNED: [],
         SUDO: [
             '923368414082@s.whatsapp.net'
@@ -185,4 +166,3 @@ const config = {
 };
 
 export default config;
- 
