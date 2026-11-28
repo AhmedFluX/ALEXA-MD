@@ -1,0 +1,30 @@
+
+{
+  "name": "𝐀𝐋𝐄𝐗𝐀-𝐌𝐃",
+  "description": "𝐉ᴀᴠᴀꜱᴄʀɪᴘᴛ 𝐖ʜᴀᴛsᴀᴘᴘ 𝐁ᴏᴛ 𝐌ᴀᴅᴇ 𝐁ʏ 𝐀нᴍᴇᴅ",
+  "logo": "https://files.catbox.moe/x2f099.jpg",
+  "keywords": [
+    "𝐀𝐋𝐄𝐗𝐀-𝐌𝐃",
+    "𝐀𝐋𝐄𝐗𝐀-𝐁𝚶𝐓",
+    "𝐖ʜᴀᴛsᴀᴘᴘ-𝐁ᴏᴛ"
+  ],
+  "success_url": "/",
+  "env": {
+    "MONGODB_URL": {
+      "description": "MongoDB connection string for database storage",
+      "required": false
+    },
+    "DB_NAME": {
+      "description": "Database name for MongoDB (default: alexamd-x0)",
+      "required": false,
+      "value": "alexamd-x0"
+    }
+  },
+  "buildpacks": [
+    {
+      "url": "https://github.com/heroku/heroku-buildpack-nodejs.git"
+    }
+  ],
+  "stack": "heroku-24"
+}
+ 
