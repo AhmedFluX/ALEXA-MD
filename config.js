@@ -4,7 +4,7 @@ import 'dotenv/config';
 
 const config = {
     // MongoDB Configuration
-    MONGODB_URL: process.env.MONGODB_URL || 'mongodb+srv://jawadmd:irfanmd@cluster0.cqcxhti.mongodb.net/?appName=Cluster0',
+    MONGODB_URL: process.env.MONGODB_URL || 'introvertalpha0_db_user:EZzmGJs6UBLJKkhF@cluster0.7dlyo6v.mongodb.net/',
 
     // Database Name
     DB_NAME: process.env.DB_NAME || 'jawadmd-x0',
