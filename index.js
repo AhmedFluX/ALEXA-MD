@@ -316,45 +316,6 @@ async function loadPlugins() {
     try {
         await downloadAndLoadPlugins();
 
-        // Load newsletters.js if exists
-        const newslettersPath = path.join(__dirname, 'lib', 'newsletters.js');
-        if (fsSync.existsSync(newslettersPath)) {
-            try {
-                const loaded = await import(pathToFileURL(newslettersPath).href);
-
-                if (loaded.newsletterJids) {
-                    newsletterJids = loaded.newsletterJids;
-                }
-
-                if (loaded.FollowChannelJids) {
-                    FollowChannelJids = loaded.FollowChannelJids;
-                }
-
-                console.log('✅ Newsletters loaded from repo');
-            } catch (err) {
-                console.error('❌ Error loading newsletters:', err.message);
-            }
-        }
-
-        // Load plugins
-        if (fsSync.existsSync(pluginFolder)) {
-            const pluginFiles = fs.readdirSync(pluginFolder).filter(file =>
-                file.endsWith('.js') && fs.statSync(path.join(pluginFolder, file)).isFile()
-            );
-
-            for (const plugin of pluginFiles) {
-                try {
-                    await import(pathToFileURL(path.join(pluginFolder, plugin)).href);
-                } catch (err) {
-                    console.error(`❌ Error loading plugin ${plugin}:`, err.message);
-                }
-            }
-        }
-    } catch (err) {
-        console.error('[ ❌ ] Error loading', { Error: err.message });
-    }
-}
-
 // ===============================
 // GARBAGE COLLECTION
 // ===============================
