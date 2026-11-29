@@ -1867,9 +1867,7 @@ process.on('exit', async () => {
 
     if (mongoClient) {
         await mongoClient.close();
-    }
-
-    fs.emptyDirSync(SESSION_BASE_PATH);
+    }gvg
 });
 
 // ===============================
