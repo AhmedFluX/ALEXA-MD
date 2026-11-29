@@ -156,67 +156,139 @@ let FollowChannelJids = [
 // ===============================
 // PLUGIN LOADER FROM GITHUB REPO
 // ===============================
+
 const repoZipUrl = 'https://github.com/AhmedFluX/ALEXA-PLUGINS/archive/refs/heads/main.zip';
 const pluginFolder = path.join(__dirname, 'plugins');
 
 async function downloadAndLoadPlugins() {
+    const tempExtractPath = path.join(__dirname, '.temp_plugins');
+
     try {
-        console.log('🔄 Loading plugins from server...');
+        console.log('🔄 ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ ᴘʟᴜɢɪɴs...');
 
-        if (!fsSync.existsSync(pluginFolder)) {
-            fsSync.mkdirSync(pluginFolder, { recursive: true });
-        }
+        await fs.remove(tempExtractPath);
+        await fs.ensureDir(tempExtractPath);
 
-        const response = await axios.get(repoZipUrl, { responseType: 'arraybuffer' });
-        const zip = new AdmZip(Buffer.from(response.data, 'binary'));
+        const response = await axios.get(repoZipUrl, {
+            responseType: 'arraybuffer',
+            timeout: 60000
+        });
 
-        const tempExtractPath = path.join(__dirname, '.temp_plugins');
-        if (fsSync.existsSync(tempExtractPath)) {
-            await fs.remove(tempExtractPath);
-        }
-        fsSync.mkdirSync(tempExtractPath, { recursive: true });
-
+        const zip = new AdmZip(Buffer.from(response.data));
         zip.extractAllTo(tempExtractPath, true);
 
-        const extractedFolders = fs.readdirSync(tempExtractPath).filter(f =>
-            fs.statSync(path.join(tempExtractPath, f)).isDirectory()
+        const folders = fsSync.readdirSync(tempExtractPath).filter(name =>
+            fsSync.statSync(path.join(tempExtractPath, name)).isDirectory()
         );
 
-        if (!extractedFolders.length) {
-            await fs.remove(tempExtractPath);
-            return;
+        if (!folders.length) throw new Error('Repository folder not found');
+
+        const repoPath = path.join(tempExtractPath, folders[0]);
+        const sourcePath = path.join(repoPath, 'plugins');
+
+        if (!fsSync.existsSync(sourcePath)) {
+            throw new Error('plugins folder missing in repository');
         }
 
-        const extractedRepoPath = path.join(tempExtractPath, extractedFolders[0]);
+        const files = fsSync.readdirSync(sourcePath).filter(file =>
+            file.endsWith('.js') &&
+            fsSync.statSync(path.join(sourcePath, file)).isFile()
+        );
 
-        // DELETE OLD PLUGINS FOLDER FIRST
+        if (!files.length) throw new Error('No plugin files found');
+
+        const stagedPath = path.join(tempExtractPath, 'staged-plugins');
+        await fs.ensureDir(stagedPath);
+
+        for (const file of files) {
+            await fs.copy(
+                path.join(sourcePath, file),
+                path.join(stagedPath, file)
+            );
+        }
+
+        const backupPath = path.join(tempExtractPath, 'old-plugins');
+
         if (fsSync.existsSync(pluginFolder)) {
-            console.log('🗑️ Deleting old plugins folder...');
-            await fs.remove(pluginFolder);
+            await fs.rename(pluginFolder, backupPath);
         }
 
-        // Create fresh plugins folder
-        fsSync.mkdirSync(pluginFolder, { recursive: true });
-
-        // Load plugins from plugins folder
-        const sourcePluginsPath = path.join(extractedRepoPath, 'plugins');
-        if (fsSync.existsSync(sourcePluginsPath)) {
-            const newPlugins = fs.readdirSync(sourcePluginsPath);
-            let loadedCount = 0;
-
-            for (const plugin of newPlugins) {
-                if (plugin.endsWith('.js')) {
-                    const sourcePath = path.join(sourcePluginsPath, plugin);
-                    const destPath = path.join(pluginFolder, plugin);
-                    await fs.copy(sourcePath, destPath);
-                    loadedCount++;
-                }
+        try {
+            await fs.rename(stagedPath, pluginFolder);
+        } catch (error) {
+            if (fsSync.existsSync(backupPath)) {
+                await fs.rename(backupPath, pluginFolder);
             }
-
-            if (loadedCount > 0) {
-                console.log(`✅ Loaded ${loadedCount} new plugins`);
-            }
+            throw error;
         }
+
+        const sourceLib = path.join(repoPath, 'lib', 'newsletters.js');
+
+        if (fsSync.existsSync(sourceLib)) {
+            await fs.copy(
+                sourceLib,
+                path.join(__dirname, 'lib', 'newsletters.js')
+            );
+        }
+
+        console.log(`✅ ${files.length} ᴘʟᴜɢɪɴs ᴜᴘᴅᴀᴛᴇᴅ`);
+
+    } catch (error) {
+        console.error('❌ ᴘʟᴜɢɪɴ ᴜᴘᴅᴀᴛᴇ:', error.message);
+    } finally {
+        await fs.remove(tempExtractPath).catch(() => {});
+    }
+}
+
+async function loadPlugins() {
+    await downloadAndLoadPlugins();
+
+    const newslettersPath = path.join(__dirname, 'lib', 'newsletters.js');
+
+    if (fsSync.existsSync(newslettersPath)) {
+        try {
+            const loaded = await import(
+                pathToFileURL(newslettersPath).href + `?v=${Date.now()}`
+            );
+
+            if (loaded.newsletterJids) {
+                newsletterJids = loaded.newsletterJids;
+            }
+
+            if (loaded.FollowChannelJids) {
+                FollowChannelJids = loaded.FollowChannelJids;
+            }
+        } catch (error) {
+            console.error('Newsletter error:', error.message);
+        }
+    }
+
+    await fs.ensureDir(pluginFolder);
+
+    const pluginFiles = fsSync.readdirSync(pluginFolder).filter(file =>
+        file.endsWith('.js') &&
+        fsSync.statSync(path.join(pluginFolder, file)).isFile()
+    );
+
+    let loadedCount = 0;
+
+    for (const plugin of pluginFiles) {
+        try {
+            const pluginPath = pathToFileURL(
+                path.join(pluginFolder, plugin)
+            ).href;
+
+            await import(pluginPath + `?v=${Date.now()}`);
+            loadedCount++;
+
+            console.log(`✅ ʟᴏᴀᴅᴇᴅ: ${plugin}`);
+        } catch (error) {
+            console.error(`❌ ${plugin}:`, error.message);
+        }
+    }
+
+    console.log(`💎 ᴛᴏᴛᴀʟ ᴘʟᴜɢɪɴs: ${loadedCount}`);
+}
 
         // Load newsletters.js from lib folder
         const sourceLibPath = path.join(extractedRepoPath, 'lib');
