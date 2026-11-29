@@ -102,6 +102,34 @@ import events from './command.js';
 import GroupEvents from './lib/groupevents.js';
 
 import config from './config.js';
+const makeStickerBuffer = async (buffer, options = {}) => {
+    return await createSticker(buffer, {
+        pack: options.packname || options.pack || config.packname || 'ALEXA-MD',
+        author: options.author || config.author || '— ˹˱𝐀𝅦 𝐇𝅦 𝐌𝅦 𝟑𝅦 𝐃𝅦˲˺ • 率',
+        categories: options.categories || []
+    });
+};
+
+const writeExif = async (media, options = {}) => {
+    const stickerBuffer = await makeStickerBuffer(media.data, options);
+    const outputPath = path.join(
+        os.tmpdir(),
+        `${crypto.randomBytes(8).toString('hex')}.webp`
+    );
+
+    await fs.promises.writeFile(outputPath, stickerBuffer);
+    return outputPath;
+};
+
+const writeExifVid = (buffer, options = {}) =>
+    makeStickerBuffer(buffer, options);
+
+const writeExifImg = (buffer, options = {}) =>
+    makeStickerBuffer(buffer, options);
+
+const imageToWebp = (buffer) =>
+    createSticker(buffer, {});
+import { videoToWebp } from './lib/video-utils.js';
 
 // ===============================
 // GLOBAL ERROR SAFETY NET
@@ -1009,7 +1037,7 @@ async function addConnectionFunctions(conn) {
       buffer = Buffer.concat([buffer, chunk]);
     }
     let type = await FileType.fromBuffer(buffer);
-    trueFileName = attachExtension ? filename + "." + type.ext : filename;
+    const trueFileName = attachExtension ? filename + "." + type.ext : filename;
     await fs.writeFileSync(trueFileName, buffer);
     return trueFileName;
   };
@@ -1094,31 +1122,39 @@ async function addConnectionFunctions(conn) {
 
   conn.getFile = async (PATH, save) => {
     let res;
+    let filename;
+
     let data = Buffer.isBuffer(PATH)
-      ? PATH
-      : /^data:.*?\/.*?;base64,/i.test(PATH)
-      ? Buffer.from(PATH.split`,`[1], "base64")
-      : /^https?:\/\//.test(PATH)
-      ? await (res = await getBuffer(PATH))
-      : fs.existsSync(PATH)
-      ? ((filename = PATH), fs.readFileSync(PATH))
-      : typeof PATH === "string"
-      ? PATH
-      : Buffer.alloc(0);
+        ? PATH
+        : /^data:.*?\/.*?;base64,/i.test(PATH)
+        ? Buffer.from(PATH.split`,`[1], "base64")
+        : /^https?:\/\//.test(PATH)
+        ? await (res = await getBuffer(PATH))
+        : fs.existsSync(PATH)
+        ? ((filename = PATH), fs.readFileSync(PATH))
+        : typeof PATH === "string"
+        ? Buffer.from(PATH)
+        : Buffer.alloc(0);
+
     let type = await FileType.fromBuffer(data) || {
-      mime: "application/octet-stream",
-      ext: ".bin",
+        mime: "application/octet-stream",
+        ext: "bin"
     };
-    let filename = path.join(__dirname, new Date() * 1 + "." + type.ext);
-    if (data && save) fs.promises.writeFile(filename, data);
+
+    filename = filename || path.join(__dirname, Date.now() + "." + type.ext);
+
+    if (data && save) {
+        await fs.promises.writeFile(filename, data);
+    }
+
     return {
-      res,
-      filename,
-      size: await getSizeMedia(data),
-      ...type,
-      data,
+        res,
+        filename,
+        size: await getSizeMedia(data),
+        ...type,
+        data
     };
-  };
+};
 
   conn.sendFile = async (jid, PATH, fileName, quoted = {}, options = {}) => {
     let types = await conn.getFile(PATH, true);
@@ -1130,7 +1166,6 @@ async function addConnectionFunctions(conn) {
     if (options.asDocument) type = "document";
 
     if (options.asSticker || /webp/.test(mime)) {
-      let { writeExif } = require("./exif.js");
       let media = { mimetype: mime, data };
 
       pathFile = await writeExif(media, {
@@ -1169,13 +1204,13 @@ async function addConnectionFunctions(conn) {
     let types = await conn.getFile(path, true);
     let { mime, ext, res, data, filename } = types;
 
-    if (res && res.status !== 200 || file.length <= 65536) {
-      try {
-        throw { json: JSON.parse(file.toString()) };
-      } catch (e) {
+    if (res && res.status !== 200 || data.length <= 65536) {
+    try {
+        throw { json: JSON.parse(data.toString()) };
+    } catch (e) {
         if (e.json) throw e.json;
-      }
     }
+}
 
     let type = "",
       mimetype = mime,
@@ -1184,7 +1219,6 @@ async function addConnectionFunctions(conn) {
     if (options.asDocument) type = "document";
 
     if (options.asSticker || /webp/.test(mime)) {
-      let { writeExif } = require("./exif");
       let media = { mimetype: mime, data };
 
       pathFile = await writeExif(media, {
@@ -1310,40 +1344,27 @@ async function addConnectionFunctions(conn) {
     conn.relayMessage(jid, template.message, { messageId: template.key.id });
   };
 
-  conn.getName = (jid, withoutContact = false) => {
-    id = conn.decodeJid(jid);
-    withoutContact = conn.withoutContact || withoutContact;
-    let v;
+  conn.getName = async (jid, withoutContact = false) => {
+    const id = conn.decodeJid(jid);
+    if (!id) return '';
 
-    if (id.endsWith("@g.us"))
-      return new Promise(async (resolve) => {
-        v = store.contacts[id] || {};
+    if (id.endsWith('@g.us')) {
+        const metadata = await conn.groupMetadata(id).catch(() => null);
+        return metadata?.subject || id.split('@')[0];
+    }
 
-        if (!(v.name.notify || v.subject)) v = conn.groupMetadata(id) || {};
+    const contact = conn.contacts?.[id] || {};
 
-        resolve(
-          v.name ||
-          v.subject ||
-          PhoneNumber("+" + id.replace("@s.whatsapp.net", "")).getNumber("international")
-        );
-      });
-    else
-      v =
-        id === "0@s.whatsapp.net"
-          ? {
-              id,
-              name: "WhatsApp",
-            }
-          : id === conn.decodeJid(conn.user.id.split(':')[0] + "@s.whatsapp.net")
-          ? conn.user
-          : store.contacts[id] || {};
-
-    return (withoutContact ? "" : v.name) ||
-      v.subject ||
-      v.verifiedName ||
-      PhoneNumber("+" + jid.replace("@s.whatsapp.net", "")).getNumber("international");
-  };
-
+    return (
+        contact.name ||
+        contact.notify ||
+        contact.verifiedName ||
+        (id === conn.decodeJid(conn.user.id.split(':')[0] + '@s.whatsapp.net')
+            ? conn.user?.name
+            : '') ||
+        id.split('@')[0]
+    );
+};
   conn.sendContact = async (jid, kon, quoted = "", opts = {}) => {
     let list = [];
 
