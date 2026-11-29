@@ -38,8 +38,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // WhatsApp Baileys imports
-const {
-    default: makeWASocket,
+import makeWASocket, {
     useMultiFileAuthState,
     DisconnectReason,
     delay,
@@ -60,7 +59,7 @@ const {
     fetchLatestBaileysVersion,
     Browsers,
     getAggregateVotesInPollMessage
-} = require('@whiskeysockets/baileys');
+} from '@whiskeysockets/baileys';
 
 // Local ESM modules
 import {
