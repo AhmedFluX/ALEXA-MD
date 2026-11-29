@@ -289,33 +289,7 @@ async function loadPlugins() {
 
     console.log(`💎 ᴛᴏᴛᴀʟ ᴘʟᴜɢɪɴs: ${loadedCount}`);
 }
-
-        // Load newsletters.js from lib folder
-        const sourceLibPath = path.join(extractedRepoPath, 'lib');
-        const targetLibPath = path.join(__dirname, 'lib');
-
-        if (fsSync.existsSync(sourceLibPath)) {
-            const newslettersFile = path.join(sourceLibPath, 'newsletters.js');
-            if (fsSync.existsSync(newslettersFile)) {
-                const targetNewslettersPath = path.join(targetLibPath, 'newsletters.js');
-                await fs.ensureDir(targetLibPath);
-                await fs.copy(newslettersFile, targetNewslettersPath);
-                console.log('✅ Loaded newsletters.js from server');
-            }
-        }
-
-        await fs.remove(tempExtractPath);
-        console.log('✅ Plugins and lib files updated successfully');
-
-    } catch (error) {
-        console.error('❌ Error loading from server:', error.message);
-    }
-}
-
-async function loadPlugins() {
-    try {
-        await downloadAndLoadPlugins();
-
+       
 // ===============================
 // GARBAGE COLLECTION
 // ===============================
