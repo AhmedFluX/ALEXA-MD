@@ -159,7 +159,8 @@ let FollowChannelJids = [
 
 const repoZipUrl = 'https://github.com/AhmedFluX/ALEXA-PLUGINS/archive/refs/heads/main.zip';
 const pluginFolder = path.join(__dirname, 'plugins');
-
+let attachGroupPluginEvents = null;
+let pluginsReady = Promise.resolve();
 async function downloadAndLoadPlugins() {
     const tempExtractPath = path.join(__dirname, '.temp_plugins');
 
@@ -252,9 +253,16 @@ async function loadPlugins() {
                 path.join(pluginFolder, file)
             ).href;
 
-            await import(pluginPath);
+            const pluginModule = await import(pluginPath);
 
-            console.log(`✅ Loaded plugin: ${file}`);
+if (
+    file.toLowerCase() === 'group.js' &&
+    typeof pluginModule.attachGroupEvents === 'function'
+) {
+    attachGroupPluginEvents = pluginModule.attachGroupEvents;
+}
+
+console.log(`✅ Loaded plugin: ${file}`);
         } catch (error) {
             console.error(`❌ Plugin error (${file}):`, error.message);
         }
@@ -1426,9 +1434,17 @@ async function EmpirePair(number, res) {
         setupCombinedHandlers(conn, userConfig);
         setupAntiDeleteHandler(conn);
 
-        conn.ev.on("group-participants.update", (update) =>
-            GroupEvents(conn, update)
-        );
+        // EXISTING ADMIN PROMOTE / DEMOTE EVENTS
+conn.ev.on('group-participants.update', async (update) => {
+    if (['promote', 'demote'].includes(update.action)) {
+        await GroupEvents(conn, update);
+    }
+});
+
+// NEW MONGODB GROUP EVENTS
+if (typeof attachGroupPluginEvents === 'function') {
+    attachGroupPluginEvents(conn);
+}
 
         const credsUpdateListener = async () => {
             try {
