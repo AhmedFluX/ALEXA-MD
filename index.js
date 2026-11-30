@@ -156,6 +156,7 @@ let FollowChannelJids = [
 // PLUGIN LOADER FROM GITHUB REPO
 // ===============================
 
+
 const repoZipUrl = 'https://github.com/AhmedFluX/ALEXA-PLUGINS/archive/refs/heads/main.zip';
 const pluginFolder = path.join(__dirname, 'plugins');
 
@@ -163,88 +164,7 @@ async function downloadAndLoadPlugins() {
     const tempExtractPath = path.join(__dirname, '.temp_plugins');
 
     try {
-        console.log('🔄 ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ ᴘʟᴜɢɪɴs...');
-
-        await fs.remove(tempExtractPath);
-        await fs.ensureDir(tempExtractPath);
-
-        const response = await axios.get(repoZipUrl, {
-            responseType: 'arraybuffer',
-            timeout: 60000
-        });
-
-        const zip = new AdmZip(Buffer.from(response.data));
-        zip.extractAllTo(tempExtractPath, true);
-
-        const folders = fsSync.readdirSync(tempExtractPath).filter(name =>
-            fsSync.statSync(path.join(tempExtractPath, name)).isDirectory()
-        );
-
-        if (!folders.length) throw new Error('Repository folder not found');
-
-        const repoPath = path.join(tempExtractPath, folders[0]);
-        const sourcePath = path.join(repoPath, 'plugins');
-
-        if (!fsSync.existsSync(sourcePath)) {
-            throw new Error('plugins folder missing in repository');
-        }
-
-        const files = fsSync.readdirSync(sourcePath).filter(file =>
-            file.endsWith('.js') &&
-            fsSync.statSync(path.join(sourcePath, file)).isFile()
-        );
-
-        if (!files.length) throw new Error('No plugin files found');
-
-        const stagedPath = path.join(tempExtractPath, 'staged-plugins');
-        await fs.ensureDir(stagedPath);
-
-        for (const file of files) {
-            await fs.copy(
-                path.join(sourcePath, file),
-                path.join(stagedPath, file)
-            );
-        }
-
-        const backupPath = path.join(tempExtractPath, 'old-plugins');
-
-        if (fsSync.existsSync(pluginFolder)) {
-            await fs.rename(pluginFolder, backupPath);
-        }
-
-        try {
-            await fs.rename(stagedPath, pluginFolder);
-        } catch (error) {
-            if (fsSync.existsSync(backupPath)) {
-                await fs.rename(backupPath, pluginFolder);
-            }
-            throw error;
-        }
-
-        const sourceLib = path.join(repoPath, 'lib', 'newsletters.js');
-
-        if (fsSync.existsSync(sourceLib)) {
-            await fs.copy(
-                sourceLib,
-                path.join(__dirname, 'lib', 'newsletters.js')
-            );
-        }
-
-        console.log(`✅ ${files.length} ᴘʟᴜɢɪɴs ᴜᴘᴅᴀᴛᴇᴅ`);
-
-    } catch (error) {
-        console.error('❌ ᴘʟᴜɢɪɴ ᴜᴘᴅᴀᴛᴇ:', error.message);
-    } finally {
-        await fs.remove(tempExtractPath).catch(() => {});
-    }
-}
-
-async function loadPlugins() {
-async function downloadAndLoadPlugins() {
-    const tempExtractPath = path.join(__dirname, '.temp_plugins');
-
-    try {
-        console.log('🔄 ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ ᴘʟᴜɢɪɴs...');
+        console.log('🔄 Downloading plugins...');
 
         await fs.remove(tempExtractPath);
         await fs.ensureDir(tempExtractPath);
@@ -270,7 +190,7 @@ async function downloadAndLoadPlugins() {
         const sourcePath = path.join(repoPath, 'plugins');
 
         if (!fsSync.existsSync(sourcePath)) {
-            throw new Error('Plugins folder missing in repository');
+            throw new Error('Repository plugins folder missing');
         }
 
         const files = fsSync.readdirSync(sourcePath).filter(file =>
@@ -279,13 +199,12 @@ async function downloadAndLoadPlugins() {
         );
 
         if (!files.length) {
-            throw new Error('No plugin files found');
+            throw new Error('No plugins found');
         }
 
         let updated = 0;
 
         for (const file of files) {
-            // Keep the custom group plugin safe from remote replacement.
             if (file.toLowerCase() === 'group.js') continue;
 
             await fs.copy(
@@ -307,15 +226,41 @@ async function downloadAndLoadPlugins() {
             );
         }
 
-        console.log(`✅ ${updated} ᴘʟᴜɢɪɴs ᴜᴘᴅᴀᴛᴇᴅ`);
-        console.log('💎 ʟᴏᴄᴀʟ ɢʀᴏᴜᴘ ᴘʟᴜɢɪɴ ᴘʀᴏᴛᴇᴄᴛᴇᴅ');
+        console.log(`✅ ${updated} plugins updated`);
+        console.log('💎 Local group.js preserved');
 
     } catch (error) {
-        console.error('❌ ᴘʟᴜɢɪɴ ᴜᴘᴅᴀᴛᴇ:', error.message);
+        console.error('❌ Plugin download error:', error.message);
     } finally {
         await fs.remove(tempExtractPath).catch(() => {});
     }
+}
+
+async function loadPlugins() {
+    await downloadAndLoadPlugins();
+
+    await fs.ensureDir(pluginFolder);
+
+    const files = fsSync.readdirSync(pluginFolder).filter(file =>
+        file.endsWith('.js') &&
+        fsSync.statSync(path.join(pluginFolder, file)).isFile()
+    );
+
+    for (const file of files) {
+        try {
+            const pluginPath = pathToFileURL(
+                path.join(pluginFolder, file)
+            ).href;
+
+            await import(pluginPath);
+
+            console.log(`✅ Loaded plugin: ${file}`);
+        } catch (error) {
+            console.error(`❌ Plugin error (${file}):`, error.message);
         }
+    }
+}
+
        
 // ===============================
 // GARBAGE COLLECTION
@@ -834,7 +779,7 @@ function setupMessageHandlers(conn, number, userConfig) {
                 conn.sendMessage(from, { react: { text: emoji, key: mek.key } }).catch(() => {});
             };
 
-            if (isGroup && !isAdmins && isBotAdmins) {
+         
                         // ANTI-LINK HANDLED BY GROUP PLUGIN
 
             const sudoNumbers = Array.isArray(userConfig.SUDO)
