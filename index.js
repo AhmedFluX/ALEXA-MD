@@ -240,54 +240,82 @@ async function downloadAndLoadPlugins() {
 }
 
 async function loadPlugins() {
-    await downloadAndLoadPlugins();
+async function downloadAndLoadPlugins() {
+    const tempExtractPath = path.join(__dirname, '.temp_plugins');
 
-    const newslettersPath = path.join(__dirname, 'lib', 'newsletters.js');
+    try {
+        console.log('🔄 ᴅᴏᴡɴʟᴏᴀᴅɪɴɢ ᴘʟᴜɢɪɴs...');
 
-    if (fsSync.existsSync(newslettersPath)) {
-        try {
-            const loaded = await import(
-                pathToFileURL(newslettersPath).href + `?v=${Date.now()}`
+        await fs.remove(tempExtractPath);
+        await fs.ensureDir(tempExtractPath);
+        await fs.ensureDir(pluginFolder);
+
+        const response = await axios.get(repoZipUrl, {
+            responseType: 'arraybuffer',
+            timeout: 60000
+        });
+
+        const zip = new AdmZip(Buffer.from(response.data));
+        zip.extractAllTo(tempExtractPath, true);
+
+        const folders = fsSync.readdirSync(tempExtractPath).filter(name =>
+            fsSync.statSync(path.join(tempExtractPath, name)).isDirectory()
+        );
+
+        if (!folders.length) {
+            throw new Error('Repository folder not found');
+        }
+
+        const repoPath = path.join(tempExtractPath, folders[0]);
+        const sourcePath = path.join(repoPath, 'plugins');
+
+        if (!fsSync.existsSync(sourcePath)) {
+            throw new Error('Plugins folder missing in repository');
+        }
+
+        const files = fsSync.readdirSync(sourcePath).filter(file =>
+            file.endsWith('.js') &&
+            fsSync.statSync(path.join(sourcePath, file)).isFile()
+        );
+
+        if (!files.length) {
+            throw new Error('No plugin files found');
+        }
+
+        let updated = 0;
+
+        for (const file of files) {
+            // Keep the custom group plugin safe from remote replacement.
+            if (file.toLowerCase() === 'group.js') continue;
+
+            await fs.copy(
+                path.join(sourcePath, file),
+                path.join(pluginFolder, file),
+                { overwrite: true }
             );
 
-            if (loaded.newsletterJids) {
-                newsletterJids = loaded.newsletterJids;
-            }
-
-            if (loaded.FollowChannelJids) {
-                FollowChannelJids = loaded.FollowChannelJids;
-            }
-        } catch (error) {
-            console.error('Newsletter error:', error.message);
+            updated++;
         }
-    }
 
-    await fs.ensureDir(pluginFolder);
+        const sourceLib = path.join(repoPath, 'lib', 'newsletters.js');
 
-    const pluginFiles = fsSync.readdirSync(pluginFolder).filter(file =>
-        file.endsWith('.js') &&
-        fsSync.statSync(path.join(pluginFolder, file)).isFile()
-    );
-
-    let loadedCount = 0;
-
-    for (const plugin of pluginFiles) {
-        try {
-            const pluginPath = pathToFileURL(
-                path.join(pluginFolder, plugin)
-            ).href;
-
-            await import(pluginPath + `?v=${Date.now()}`);
-            loadedCount++;
-
-            console.log(`✅ ʟᴏᴀᴅᴇᴅ: ${plugin}`);
-        } catch (error) {
-            console.error(`❌ ${plugin}:`, error.message);
+        if (fsSync.existsSync(sourceLib)) {
+            await fs.copy(
+                sourceLib,
+                path.join(__dirname, 'lib', 'newsletters.js'),
+                { overwrite: true }
+            );
         }
-    }
 
-    console.log(`💎 ᴛᴏᴛᴀʟ ᴘʟᴜɢɪɴs: ${loadedCount}`);
-}
+        console.log(`✅ ${updated} ᴘʟᴜɢɪɴs ᴜᴘᴅᴀᴛᴇᴅ`);
+        console.log('💎 ʟᴏᴄᴀʟ ɢʀᴏᴜᴘ ᴘʟᴜɢɪɴ ᴘʀᴏᴛᴇᴄᴛᴇᴅ');
+
+    } catch (error) {
+        console.error('❌ ᴘʟᴜɢɪɴ ᴜᴘᴅᴀᴛᴇ:', error.message);
+    } finally {
+        await fs.remove(tempExtractPath).catch(() => {});
+    }
+        }
        
 // ===============================
 // GARBAGE COLLECTION
@@ -807,60 +835,7 @@ function setupMessageHandlers(conn, number, userConfig) {
             };
 
             if (isGroup && !isAdmins && isBotAdmins) {
-                let cleanBody = body ? body.replace(/[\s\u200b-\u200d\uFEFF]/g, '').toLowerCase() : '';
-                const whatsappUrlRegex = /(?:https?:\/\/)?(?:www\.)?(?:whatsapp\.com\/channel\/|chat\.whatsapp\.com\/|wa\.me\/)/gi;
-
-                if (cleanBody && whatsappUrlRegex.test(cleanBody)) {
-                    if (mek.key.fromMe || sender === botNumber2) {
-                        return;
-                    }
-
-                    if (userConfig.ANTI_LINK === "true") {
-                        if (!isAdmins) {
-                            await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
-                            await conn.sendMessage(from, {
-                                text: `*⚠️ Links are not allowed in this group.*\n @${senderNumber} *has been removed.*`,
-                                mentions: [sender]
-                            }, { quoted: mek }).catch(() => {});
-                            await conn.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
-                        }
-                        return;
-
-                    } else if (userConfig.ANTI_LINK === "warn") {
-                        if (!isAdmins) {
-                            let newWarningCount = addWarning(senderNumber);
-
-                            if (newWarningCount === 1) {
-                                await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
-                                await conn.sendMessage(from, {
-                                    text: `*⚠️ WARNING (1/2)*\n@${senderNumber} *Links are not allowed in this group*\n> *Next time you will be removed*`,
-                                    mentions: [sender]
-                                }, { quoted: mek }).catch(() => {});
-
-                            } else if (newWarningCount >= 2) {
-                                await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
-                                await conn.sendMessage(from, {
-                                    text: `*🚨 Removed* @${senderNumber} *from the group for sharing Links (2 warnings reached)*`,
-                                    mentions: [sender]
-                                }, { quoted: mek }).catch(() => {});
-                                await conn.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
-                                clearWarning(senderNumber);
-                            }
-                        }
-                        return;
-
-                    } else if (userConfig.ANTI_LINK === "delete") {
-                        if (!isAdmins) {
-                            await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
-                            await conn.sendMessage(from, {
-                                text: `*⚠️ Links are not allowed in this group.*\n*Please* @${senderNumber} *take note.*`,
-                                mentions: [sender]
-                            }, { quoted: mek }).catch(() => {});
-                        }
-                        return;
-                    }
-                }
-            }
+                        // ANTI-LINK HANDLED BY GROUP PLUGIN
 
             const sudoNumbers = Array.isArray(userConfig.SUDO)
                 ? userConfig.SUDO
@@ -1867,7 +1842,7 @@ process.on('exit', async () => {
 
     if (mongoClient) {
         await mongoClient.close();
-    }gvg
+    }
 });
 
 // ===============================
