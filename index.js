@@ -897,7 +897,9 @@ function setupMessageHandlers(conn, number, userConfig) {
                 }
             }
 
-        } catch (error) {}
+        } catch (error) {
+    console.error('❌ MESSAGE HANDLER ERROR:', error);
+}
     });
 }
 
@@ -1364,13 +1366,12 @@ async function getSizeMedia(buffer) {
 // MAIN PAIR FUNCTION
 // ===============================
 
+
 async function EmpirePair(number, res) {
     await pluginsReady.catch(() => {});
 
     const sanitizedNumber = number.replace(/[^0-9]/g, '');
 
-    const sanitizedNumber = number.replace(/[^0-9]/g, ''); function EmpirePair(number, res) {
-    const sanitizedNumber = number.replace(/[^0-9]/g, '');
 
     if (activeSockets.has(sanitizedNumber)) {
         if (res && !res.headersSent) {
