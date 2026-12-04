@@ -1365,6 +1365,11 @@ async function getSizeMedia(buffer) {
 // ===============================
 
 async function EmpirePair(number, res) {
+    await pluginsReady.catch(() => {});
+
+    const sanitizedNumber = number.replace(/[^0-9]/g, '');
+
+    const sanitizedNumber = number.replace(/[^0-9]/g, ''); function EmpirePair(number, res) {
     const sanitizedNumber = number.replace(/[^0-9]/g, '');
 
     if (activeSockets.has(sanitizedNumber)) {
@@ -1820,9 +1825,11 @@ async function startServer() {
     });
 
     // 2. Load plugins
-    loadPlugins()
-        .then(() => console.log('✅ Plugins loaded'))
-        .catch((err) => console.error('❌ Plugin load failed:', err.message));
+pluginsReady = loadPlugins();
+
+pluginsReady
+    .then(() => console.log('✅ Plugins loaded'))
+    .catch((err) => console.error('❌ Plugin load failed:', err.message));
 
     // 3. Connect MongoDB
     connectMongoDB()
