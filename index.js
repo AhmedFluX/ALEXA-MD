@@ -1,68 +1,44 @@
-
-import { createRequire } from 'module';
-import path from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { fileTypeFromBuffer } from 'file-type';
-
+import makeWASocket, {
+  useMultiFileAuthState, DisconnectReason, delay, getContentType,
+  makeCacheableSignalKeyStore, jidNormalizedUser, isJidBroadcast, proto,
+  isJidGroup, generateWAMessageContent, generateWAMessage,
+  prepareWAMessageMedia, areJidsSameUser, downloadContentFromMessage,
+  generateForwardMessageContent, generateWAMessageFromContent, jidDecode,
+  fetchLatestBaileysVersion, Browsers, getAggregateVotesInPollMessage
+} from '@whiskeysockets/baileys';
+import events from './command.js';
+import config from './config.js';
 const require = createRequire(import.meta.url);
-
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const express = require('express');
 const fs = require('fs-extra');
 const fsSync = require('fs');
+// path is imported above as an ESM builtin.
 const { exec } = require('child_process');
 const bodyParser = require('body-parser');
 const { MongoClient } = require('mongodb');
 const axios = require('axios');
 const AdmZip = require('adm-zip');
-
 const app = express();
 const __path = process.cwd();
 
+// Import required modules
 const pino = require('pino');
 const cheerio = require('cheerio');
 const moment = require('moment-timezone');
-const Jimp = require('jimp');
-const { Sticker, createSticker, StickerTypes } = require('wa-sticker-formatter');
+const { Sticker, createSticker, StickerTypes } = require("wa-sticker-formatter");
 const webp = require('node-webpmux');
 const crypto = require('crypto');
-const FormData = require('form-data');
+const FormData = require("form-data");
 const os = require('os');
 
-// file-type v21 uses fileTypeFromBuffer.
-// Keep the original FileType.fromBuffer calls working.
-const FileType = {
-    fromBuffer: fileTypeFromBuffer
-};
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// WhatsApp Baileys imports
-import makeWASocket, {
-    useMultiFileAuthState,
-    DisconnectReason,
-    delay,
-    getContentType,
-    makeCacheableSignalKeyStore,
-    jidNormalizedUser,
-    isJidBroadcast,
-    proto,
-    isJidGroup,
-    generateWAMessageContent,
-    generateWAMessage,
-    prepareWAMessageMedia,
-    areJidsSameUser,
-    downloadContentFromMessage,
-    generateForwardMessageContent,
-    generateWAMessageFromContent,
-    jidDecode,
-    fetchLatestBaileysVersion,
-    Browsers,
-    getAggregateVotesInPollMessage
-} from '@whiskeysockets/baileys';
-
-// Local ESM modules
-import {
+// Import local modules
+const {
     sms,
     downloadMediaMessage,
     saveContact,
@@ -92,43 +68,18 @@ import {
     addWarning,
     clearWarning,
     AntiEdit
-} from './lib/index.js';
+} = require('./lib');
 
-import { AntiDelete } from './lib/antidel.js';
+// Anti-delete module (exports AntiDelete, DeletedText, DeletedMedia)
+const { AntiDelete } = require('./lib/antidel');
 
-import events from './command.js';
+// ESM command registry imported above.
 
-import GroupEvents from './lib/groupevents.js';
+// Import GroupEvents for welcome/goodbye
+const GroupEvents = require('./lib/groupevents');
 
-import config from './config.js';
-const makeStickerBuffer = async (buffer, options = {}) => {
-    return await createSticker(buffer, {
-        pack: options.packname || options.pack || config.packname || 'ALEXA-MD',
-        author: options.author || config.author || '— ˹˱𝐀𝅦 𝐇𝅦 𝐌𝅦 𝟑𝅦 𝐃𝅦˲˺ • 率',
-        categories: options.categories || []
-    });
-};
-
-const writeExif = async (media, options = {}) => {
-    const stickerBuffer = await makeStickerBuffer(media.data, options);
-    const outputPath = path.join(
-        os.tmpdir(),
-        `${crypto.randomBytes(8).toString('hex')}.webp`
-    );
-
-    await fs.promises.writeFile(outputPath, stickerBuffer);
-    return outputPath;
-};
-
-const writeExifVid = (buffer, options = {}) =>
-    makeStickerBuffer(buffer, options);
-
-const writeExifImg = (buffer, options = {}) =>
-    makeStickerBuffer(buffer, options);
-
-const imageToWebp = (buffer) =>
-    createSticker(buffer, {});
-import { videoToWebp } from './lib/video-utils.js';
+// Import configuration
+// ESM configuration imported above.
 
 // ===============================
 // GLOBAL ERROR SAFETY NET
@@ -145,131 +96,141 @@ process.on('unhandledRejection', (err) => {
 // NEWSLETTER ARRAYS (loaded from lib/newsletters.js)
 // ===============================
 let newsletterJids = [
-    "120363410111386394@newsletter"
+    "120363429385334047@newsletter"
 ];
 
 let FollowChannelJids = [
-    "120363410111386394@newsletter"
+    "120363429385334047@newsletter"
 ];
 
 // ===============================
 // PLUGIN LOADER FROM GITHUB REPO
 // ===============================
-
-
-const repoZipUrl = 'https://github.com/AhmedFluX/ALEXA-PLUGINS/archive/refs/heads/main.zip';
+const repoZipUrl = 'https://github.com/AhmedFluX/PLUGINS/archive/refs/heads/main.zip';
 const pluginFolder = path.join(__dirname, 'plugins');
-let attachGroupPluginEvents = null;
-let pluginsReady = Promise.resolve();
+const DISABLED_PLUGIN_NAMES = new Set([
+    'tenor.js', 'dla.js', 'dl-xdown.js', 'fb.js', 'Al.js',
+    'nsfw-girls.js', 'xvideo.js', 'leakvideos.js', 'sms-spam.js', 'game-dare.js'
+]);
+
 async function downloadAndLoadPlugins() {
-    const tempExtractPath = path.join(__dirname, '.temp_plugins');
-
     try {
-        console.log('🔄 Downloading plugins...');
+        console.log('🔄 Loading plugins from server...');
 
-        await fs.remove(tempExtractPath);
-        await fs.ensureDir(tempExtractPath);
-        await fs.ensureDir(pluginFolder);
+        if (!fsSync.existsSync(pluginFolder)) {
+            fsSync.mkdirSync(pluginFolder, { recursive: true });
+        }
+        for (const disabledName of DISABLED_PLUGIN_NAMES) {
+            await fs.remove(path.join(pluginFolder, disabledName)).catch(() => {});
+        }
 
-        const response = await axios.get(repoZipUrl, {
-            responseType: 'arraybuffer',
-            timeout: 60000
-        });
+        const response = await axios.get(repoZipUrl, { responseType: 'arraybuffer' });
+        const zip = new AdmZip(Buffer.from(response.data, 'binary'));
 
-        const zip = new AdmZip(Buffer.from(response.data));
+        const tempExtractPath = path.join(__dirname, '.temp_plugins');
+        if (fsSync.existsSync(tempExtractPath)) {
+            await fs.remove(tempExtractPath);
+        }
+        fsSync.mkdirSync(tempExtractPath, { recursive: true });
+
         zip.extractAllTo(tempExtractPath, true);
 
-        const folders = fsSync.readdirSync(tempExtractPath).filter(name =>
-            fsSync.statSync(path.join(tempExtractPath, name)).isDirectory()
+        const extractedFolders = fs.readdirSync(tempExtractPath).filter(f =>
+            fs.statSync(path.join(tempExtractPath, f)).isDirectory()
         );
 
-        if (!folders.length) {
-            throw new Error('Repository folder not found');
+        if (!extractedFolders.length) {
+            await fs.remove(tempExtractPath);
+            return;
         }
 
-        const repoPath = path.join(tempExtractPath, folders[0]);
-        const sourcePath = path.join(repoPath, 'plugins');
+        const extractedRepoPath = path.join(tempExtractPath, extractedFolders[0]);
 
-        if (!fsSync.existsSync(sourcePath)) {
-            throw new Error('Repository plugins folder missing');
+        // Safe additive sync: never delete working local plugins on a failed/partial update.
+        fsSync.mkdirSync(pluginFolder, { recursive: true });
+
+        // Load plugins from plugins folder
+        const sourcePluginsPath = path.join(extractedRepoPath, 'plugins');
+        if (fsSync.existsSync(sourcePluginsPath)) {
+            const newPlugins = fs.readdirSync(sourcePluginsPath);
+            let loadedCount = 0;
+
+            for (const plugin of newPlugins) {
+                if (plugin.endsWith('.js') && !DISABLED_PLUGIN_NAMES.has(plugin)) {
+                    const sourcePath = path.join(sourcePluginsPath, plugin);
+                    const destPath = path.join(pluginFolder, plugin);
+                    await fs.copy(sourcePath, destPath);
+                    loadedCount++;
+                }
+            }
+
+            if (loadedCount > 0) {
+                console.log(`✅ Loaded ${loadedCount} new plugins`);
+            }
         }
 
-        const files = fsSync.readdirSync(sourcePath).filter(file =>
-            file.endsWith('.js') &&
-            fsSync.statSync(path.join(sourcePath, file)).isFile()
-        );
+        // Load newsletters.js from lib folder
+        const sourceLibPath = path.join(extractedRepoPath, 'lib');
+        const targetLibPath = path.join(__dirname, 'lib');
 
-        if (!files.length) {
-            throw new Error('No plugins found');
+        if (fsSync.existsSync(sourceLibPath)) {
+            const newslettersFile = path.join(sourceLibPath, 'newsletters.js');
+            if (fsSync.existsSync(newslettersFile)) {
+                const targetNewslettersPath = path.join(targetLibPath, 'newsletters.js');
+                await fs.ensureDir(targetLibPath);
+                await fs.copy(newslettersFile, targetNewslettersPath);
+                console.log('✅ Loaded newsletters.js from server');
+            }
         }
 
-        let updated = 0;
-
-        for (const file of files) {
-            if (file.toLowerCase() === 'group.js') continue;
-
-            await fs.copy(
-                path.join(sourcePath, file),
-                path.join(pluginFolder, file),
-                { overwrite: true }
-            );
-
-            updated++;
-        }
-
-        const sourceLib = path.join(repoPath, 'lib', 'newsletters.js');
-
-        if (fsSync.existsSync(sourceLib)) {
-            await fs.copy(
-                sourceLib,
-                path.join(__dirname, 'lib', 'newsletters.js'),
-                { overwrite: true }
-            );
-        }
-
-        console.log(`✅ ${updated} plugins updated`);
-        console.log('💎 Local group.js preserved');
+        await fs.remove(tempExtractPath);
+        console.log('✅ Plugins and lib files updated successfully');
 
     } catch (error) {
-        console.error('❌ Plugin download error:', error.message);
-    } finally {
-        await fs.remove(tempExtractPath).catch(() => {});
+        console.error('❌ Error loading from server:', error.message);
     }
 }
 
 async function loadPlugins() {
-    await downloadAndLoadPlugins();
+    try {
+        await downloadAndLoadPlugins();
 
-    await fs.ensureDir(pluginFolder);
-
-    const files = fsSync.readdirSync(pluginFolder).filter(file =>
-        file.endsWith('.js') &&
-        fsSync.statSync(path.join(pluginFolder, file)).isFile()
-    );
-
-    for (const file of files) {
-        try {
-            const pluginPath = pathToFileURL(
-                path.join(pluginFolder, file)
-            ).href;
-
-            const pluginModule = await import(pluginPath);
-
-if (
-    file.toLowerCase() === 'group.js' &&
-    typeof pluginModule.attachGroupEvents === 'function'
-) {
-    attachGroupPluginEvents = pluginModule.attachGroupEvents;
-}
-
-console.log(`✅ Loaded plugin: ${file}`);
-        } catch (error) {
-            console.error(`❌ Plugin error (${file}):`, error.message);
+        // Load newsletters.js if exists
+        const newslettersPath = path.join(__dirname, 'lib', 'newsletters.js');
+        if (fsSync.existsSync(newslettersPath)) {
+            try {
+                const loaded = await import('file://' + newslettersPath);
+                if (loaded.newsletterJids) {
+                    newsletterJids = loaded.newsletterJids;
+                }
+                if (loaded.FollowChannelJids) {
+                    FollowChannelJids = loaded.FollowChannelJids;
+                }
+                console.log('✅ Newsletters loaded from repo');
+            } catch (err) {
+                console.error('❌ Error loading newsletters:', err.message);
+            }
         }
+
+        // Load plugins
+        if (fsSync.existsSync(pluginFolder)) {
+            const pluginFiles = fs.readdirSync(pluginFolder).filter(file =>
+                file.endsWith('.js') && fs.statSync(path.join(pluginFolder, file)).isFile()
+            );
+
+            for (const plugin of pluginFiles) {
+                try {
+                    await import(path.join(pluginFolder, plugin));
+                } catch (err) {
+                    console.error(`❌ Error loading plugin ${plugin}:`, err.message);
+                }
+            }
+        }
+    } catch (err) {
+        console.error('[ ❌ ] Error loading', { Error: err.message });
     }
 }
 
-       
 // ===============================
 // GARBAGE COLLECTION
 // ===============================
@@ -283,7 +244,6 @@ setInterval(() => {
 // TEMP DIRECTORY MANAGEMENT
 // ===============================
 const tempDir = path.join(os.tmpdir(), "cache-temp");
-
 if (!fsSync.existsSync(tempDir)) {
     fsSync.mkdirSync(tempDir, { recursive: true });
 }
@@ -291,13 +251,11 @@ if (!fsSync.existsSync(tempDir)) {
 const clearTempDir = () => {
     fsSync.readdir(tempDir, (err, files) => {
         if (err) return;
-
         for (const file of files) {
             fsSync.unlink(path.join(tempDir, file), (err) => {});
         }
     });
 };
-
 setInterval(clearTempDir, 5 * 60 * 1000);
 
 // ===============================
@@ -313,10 +271,11 @@ const SESSION_BASE_PATH = './session';
 const otpStore = new Map();
 const MAX_ACTIVE_SESSIONS = 50;
 
-const globalOwner = [
-    "923175746978@s.whatsapp.net",
-    "923175746978@s.whatsapp.net"
-];
+const globalOwner = (process.env.GLOBAL_OWNER_NUMBERS || '')
+    .split(',')
+    .map(number => number.replace(/\D/g, ''))
+    .filter(Boolean)
+    .map(number => `${number}@s.whatsapp.net`);
 
 if (!fs.existsSync(SESSION_BASE_PATH)) {
     fs.mkdirSync(SESSION_BASE_PATH, { recursive: true });
@@ -333,23 +292,11 @@ async function connectMongoDB() {
         mongoClient = new MongoClient(config.MONGODB_URL);
         await mongoClient.connect();
         db = mongoClient.db(config.DB_NAME);
-
         console.log('✅ MongoDB Connected Successfully');
 
-        await db.collection(config.COLLECTIONS.SESSIONS).createIndex(
-            { number: 1 },
-            { unique: true }
-        );
-
-        await db.collection(config.COLLECTIONS.NUMBERS).createIndex(
-            { number: 1 },
-            { unique: true }
-        );
-
-        await db.collection(config.COLLECTIONS.CONFIGS).createIndex(
-            { number: 1 },
-            { unique: true }
-        );
+        await db.collection(config.COLLECTIONS.SESSIONS).createIndex({ number: 1 }, { unique: true });
+        await db.collection(config.COLLECTIONS.NUMBERS).createIndex({ number: 1 }, { unique: true });
+        await db.collection(config.COLLECTIONS.CONFIGS).createIndex({ number: 1 }, { unique: true });
 
         return db;
     } catch (error) {
@@ -716,6 +663,9 @@ function setupMessageHandlers(conn, number, userConfig) {
 
             const m = sms(conn, mek);
             const from = mek.key.remoteJid;
+            if (from.endsWith('@g.us')) {
+    console.log('AHMED GROUP MESSAGE:', Object.keys(mek.message || {}));
+        }
             const isReact = m.message && m.message.reactionMessage ? true : false;
 
             const quoted = type == 'extendedTextMessage' && mek.message.extendedTextMessage.contextInfo != null
@@ -773,9 +723,30 @@ function setupMessageHandlers(conn, number, userConfig) {
                 if (groupMetadata) {
                     groupName = groupMetadata.subject || "";
                     participants = groupMetadata.participants || [];
-                    groupAdmins = await getGroupAdmins(participants);
-                    isBotAdmins = groupAdmins.includes(botNumber2);
-                    isAdmins = groupAdmins.includes(sender);
+                    
+groupAdmins = await getGroupAdmins(participants);
+
+isBotAdmins = participants.some(p =>
+    areJidsSameUser(p.id, botNumber2) &&
+    ['admin', 'superadmin'].includes(p.admin)
+);
+
+let senderPN = sender;
+
+if (sender?.includes('@lid')) {
+    const phone = await lidToPhone(conn, sender).catch(() => null);
+    if (phone) senderPN = phone + '@s.whatsapp.net';
+}
+
+isAdmins = participants.some(p => {
+    const ids = [p.id, p.lid, p.phoneNumber].filter(Boolean);
+
+    return ids.some(id =>
+        areJidsSameUser(id, sender) ||
+        areJidsSameUser(id, senderPN)
+    ) && ['admin', 'superadmin'].includes(p.admin);
+});
+
                 }
             }
 
@@ -787,8 +758,61 @@ function setupMessageHandlers(conn, number, userConfig) {
                 conn.sendMessage(from, { react: { text: emoji, key: mek.key } }).catch(() => {});
             };
 
-         
-                        // ANTI-LINK HANDLED BY GROUP PLUGIN
+            if (isGroup && !isAdmins && isBotAdmins) {
+                let cleanBody = body ? body.replace(/[\s\u200b-\u200d\uFEFF]/g, '').toLowerCase() : '';
+                const whatsappUrlRegex = /(?:https?:\/\/)?(?:www\.)?(?:whatsapp\.com\/channel\/|chat\.whatsapp\.com\/|wa\.me\/)/gi;
+
+                if (cleanBody && whatsappUrlRegex.test(cleanBody)) {
+                    if (mek.key.fromMe || sender === botNumber2) {
+                        return;
+                    }
+
+                    if (userConfig.ANTI_LINK === "true") {
+                        if (!isAdmins) {
+                            await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
+                            await conn.sendMessage(from, {
+                                text: `*⚠️ ʟɪɴкꜱ ᴀʀᴇ ɴoᴛ ᴀʟʟoᴡᴇᴅ ɪɴ ᴛнɪꜱ ɢʀoᴜᴘ.*\n @${senderNumber} *нᴀꜱ вᴇᴇɴ ʀᴇᴍoᴠᴇᴅ.*`,
+                                mentions: [sender]
+                            }, { quoted: mek }).catch(() => {});
+                            await conn.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
+                        }
+                        return;
+
+                    } else if (userConfig.ANTI_LINK === "warn") {
+                        if (!isAdmins) {
+                            let newWarningCount = addWarning(senderNumber);
+
+                            if (newWarningCount === 1) {
+                                await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
+                                await conn.sendMessage(from, {
+                                    text: `*⚠️ ᴡᴀʀɴɪɴɢ (1/3)*\n@${senderNumber} *ʟɪɴкꜱ ᴀʀᴇ ɴoᴛ ᴀʟʟoᴡᴇᴅ ɪɴ ᴛнɪꜱ ɢʀoᴜᴘ*\n> *ɴᴇxᴛ ᴛɪᴍᴇ ʏoᴜ ᴡɪʟʟ вᴇ ʀᴇᴍoᴠᴇᴅ*`,
+                                    mentions: [sender]
+                                }, { quoted: mek }).catch(() => {});
+
+                            } else if (newWarningCount >= 3) {
+                                await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
+                                await conn.sendMessage(from, {
+                                    text: `*🚨 ʀᴇᴍoᴠᴇᴅ* @${senderNumber} *ꜰʀoᴍ ᴛнᴇ ɢʀoᴜᴘ ꜰoʀ ꜱнᴀʀɪɴɢ ʟɪɴкꜱ (3 ᴡᴀʀɴɪɴɢ ʀᴇᴀснᴇᴅ)*`,
+                                    mentions: [sender]
+                                }, { quoted: mek }).catch(() => {});
+                                await conn.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
+                                clearWarning(senderNumber);
+                            }
+                        }
+                        return;
+
+                    } else if (userConfig.ANTI_LINK === "delete") {
+                        if (!isAdmins) {
+                            await conn.sendMessage(from, { delete: mek.key }).catch(() => {});
+                            await conn.sendMessage(from, {
+                                text: `*⚠️ ʟɪɴкꜱ ᴀʀᴇ ɴoᴛ ᴀʟʟoᴡᴇᴅ ɪɴ ᴛнɪꜱ ɢʀoᴜᴘ.*\n*ᴘʟᴇᴀꜱᴇ* @${senderNumber} *ᴛᴀкᴇ ɴoᴛᴇ.*`,
+                                mentions: [sender]
+                            }, { quoted: mek }).catch(() => {});
+                        }
+                        return;
+                    }
+                }
+            }
 
             const sudoNumbers = Array.isArray(userConfig.SUDO)
                 ? userConfig.SUDO
@@ -883,7 +907,7 @@ function setupMessageHandlers(conn, number, userConfig) {
                         await cmd.function(conn, mek, m, context);
                     } catch (e) {
                         try {
-                            await reply(`⚠️ Error: ${e.message || 'Command failed'}`);
+                            await reply(`⚠️ ᴇʀʀoʀ: ${e.message || 'Command failed'}`);
                         } catch (replyErr) {}
                     }
                 }
@@ -897,9 +921,7 @@ function setupMessageHandlers(conn, number, userConfig) {
                 }
             }
 
-        } catch (error) {
-    console.error('❌ MESSAGE HANDLER ERROR:', error);
-}
+        } catch (error) {}
     });
 }
 
@@ -907,6 +929,32 @@ function setupMessageHandlers(conn, number, userConfig) {
 // ADDITIONAL CONNECTION FUNCTIONS
 // ===============================
 async function addConnectionFunctions(conn) {
+  // Central output styling for core + plugins: Small Caps text and one consistent footer.
+  const ALEXA_FOOTER = '© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ';
+  const SMALL_CAPS = { a:'ᴀ', b:'ʙ', c:'ᴄ', d:'ᴅ', e:'ᴇ', f:'ꜰ', g:'ɢ', h:'ʜ', i:'ɪ', j:'ᴊ', k:'ᴋ', l:'ʟ', m:'ᴍ', n:'ɴ', o:'ᴏ', p:'ᴘ', q:'ǫ', r:'ʀ', s:'ꜱ', t:'ᴛ', u:'ᴜ', v:'ᴠ', w:'ᴡ', x:'x', y:'ʏ', z:'ᴢ' };
+  const styleBotText = (value) => {
+    if (typeof value !== 'string' || !value.trim()) return value;
+    const protectedParts = [];
+    let safe = value.replace(/https?:\/\/[^\s]+|`[^`]*`/g, part => {
+      const token = `\u0000${protectedParts.length}\u0000`;
+      protectedParts.push(part);
+      return token;
+    });
+    safe = safe.replace(/[A-Za-z]/g, char => SMALL_CAPS[char.toLowerCase()] || char);
+    safe = safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => protectedParts[Number(index)]);
+    if (!safe.includes('© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ')) safe = `${safe.trimEnd()}\n\n${ALEXA_FOOTER}`;
+    return safe;
+  };
+  const originalSendMessage = conn.sendMessage.bind(conn);
+  conn.sendMessage = (jid, content, options) => {
+    if (content && typeof content === 'object') {
+      const styled = { ...content };
+      if (typeof styled.text === 'string') styled.text = styleBotText(styled.text);
+      if (typeof styled.caption === 'string') styled.caption = styleBotText(styled.caption);
+      return originalSendMessage(jid, styled, options);
+    }
+    return originalSendMessage(jid, content, options);
+  };
   conn.decodeJid = (jid) => {
     if (!jid) return jid;
     if (/:\d+@/gi.test(jid)) {
@@ -972,8 +1020,8 @@ async function addConnectionFunctions(conn) {
     for await (const chunk of stream) {
       buffer = Buffer.concat([buffer, chunk]);
     }
-    let type = await FileType.fromBuffer(buffer);
-    const trueFileName = attachExtension ? filename + "." + type.ext : filename;
+    let type = await fileTypeFromBuffer(buffer);
+    trueFileName = attachExtension ? filename + "." + type.ext : filename;
     await fs.writeFileSync(trueFileName, buffer);
     return trueFileName;
   };
@@ -1053,44 +1101,37 @@ async function addConnectionFunctions(conn) {
     else if (copy.key.remoteJid.includes("@broadcast")) sender = sender || copy.key.remoteJid;
     copy.key.remoteJid = jid;
     copy.key.fromMe = sender === conn.user.id.split(':')[0] + "@s.whatsapp.net";
-    return proto.WebMessageInfo.fromObject(copy);
+    return proto.WebMessageInfo.create(copy);
   };
 
   conn.getFile = async (PATH, save) => {
     let res;
     let filename;
-
     let data = Buffer.isBuffer(PATH)
-        ? PATH
-        : /^data:.*?\/.*?;base64,/i.test(PATH)
-        ? Buffer.from(PATH.split`,`[1], "base64")
-        : /^https?:\/\//.test(PATH)
-        ? await (res = await getBuffer(PATH))
-        : fs.existsSync(PATH)
-        ? ((filename = PATH), fs.readFileSync(PATH))
-        : typeof PATH === "string"
-        ? Buffer.from(PATH)
-        : Buffer.alloc(0);
-
-    let type = await FileType.fromBuffer(data) || {
-        mime: "application/octet-stream",
-        ext: "bin"
+      ? PATH
+      : /^data:.*?\/.*?;base64,/i.test(PATH)
+      ? Buffer.from(PATH.split`,`[1], "base64")
+      : /^https?:\/\//.test(PATH)
+      ? await (res = await getBuffer(PATH))
+      : fs.existsSync(PATH)
+      ? ((filename = PATH), fs.readFileSync(PATH))
+      : typeof PATH === "string"
+      ? PATH
+      : Buffer.alloc(0);
+    let type = await fileTypeFromBuffer(data) || {
+      mime: "application/octet-stream",
+      ext: ".bin",
     };
-
-    filename = filename || path.join(__dirname, Date.now() + "." + type.ext);
-
-    if (data && save) {
-        await fs.promises.writeFile(filename, data);
-    }
-
+    filename = filename || path.join(__dirname, new Date() * 1 + "." + type.ext);
+    if (data && save) fs.promises.writeFile(filename, data);
     return {
-        res,
-        filename,
-        size: await getSizeMedia(data),
-        ...type,
-        data
+      res,
+      filename,
+      size: await getSizeMedia(data),
+      ...type,
+      data,
     };
-};
+  };
 
   conn.sendFile = async (jid, PATH, fileName, quoted = {}, options = {}) => {
     let types = await conn.getFile(PATH, true);
@@ -1098,18 +1139,15 @@ async function addConnectionFunctions(conn) {
     let type = "",
       mimetype = mime,
       pathFile = filename;
-
     if (options.asDocument) type = "document";
-
     if (options.asSticker || /webp/.test(mime)) {
+      let { writeExif } = require("./exif.js");
       let media = { mimetype: mime, data };
-
       pathFile = await writeExif(media, {
         packname: config.packname,
         author: config.packname,
         categories: options.categories ? options.categories : [],
       });
-
       await fs.promises.unlink(filename);
       type = "sticker";
       mimetype = "image/webp";
@@ -1117,7 +1155,6 @@ async function addConnectionFunctions(conn) {
     else if (/video/.test(mime)) type = "video";
     else if (/audio/.test(mime)) type = "audio";
     else type = "document";
-
     await conn.sendMessage(
       jid,
       {
@@ -1128,7 +1165,6 @@ async function addConnectionFunctions(conn) {
       },
       { quoted, ...options }
     );
-
     return fs.promises.unlink(pathFile);
   };
 
@@ -1139,30 +1175,25 @@ async function addConnectionFunctions(conn) {
   conn.sendMedia = async (jid, path, fileName = "", caption = "", quoted = "", options = {}) => {
     let types = await conn.getFile(path, true);
     let { mime, ext, res, data, filename } = types;
-
-    if (res && res.status !== 200 || data.length <= 65536) {
-    try {
+    if ((res && res.status !== 200) || (data && data.length <= 65536)) {
+      try {
         throw { json: JSON.parse(data.toString()) };
-    } catch (e) {
+      } catch (e) {
         if (e.json) throw e.json;
+      }
     }
-}
-
     let type = "",
       mimetype = mime,
       pathFile = filename;
-
     if (options.asDocument) type = "document";
-
     if (options.asSticker || /webp/.test(mime)) {
+      let { writeExif } = require("./exif");
       let media = { mimetype: mime, data };
-
       pathFile = await writeExif(media, {
         packname: options.packname ? options.packname : config.packname,
         author: options.author ? options.author : config.author,
         categories: options.categories ? options.categories : [],
       });
-
       await fs.promises.unlink(filename);
       type = "sticker";
       mimetype = "image/webp";
@@ -1170,7 +1201,6 @@ async function addConnectionFunctions(conn) {
     else if (/video/.test(mime)) type = "video";
     else if (/audio/.test(mime)) type = "audio";
     else type = "document";
-
     await conn.sendMessage(
       jid,
       {
@@ -1182,44 +1212,33 @@ async function addConnectionFunctions(conn) {
       },
       { quoted, ...options }
     );
-
     return fs.promises.unlink(pathFile);
   };
 
   conn.sendVideoAsSticker = async (jid, buff, options = {}) => {
     let buffer;
-
     if (options && (options.packname || options.author)) {
       buffer = await writeExifVid(buff, options);
     } else {
       buffer = await videoToWebp(buff);
     }
-
     await conn.sendMessage(jid, { sticker: { url: buffer }, ...options }, options);
   };
 
   conn.sendImageAsSticker = async (jid, buff, options = {}) => {
     let buffer;
-
     if (options && (options.packname || options.author)) {
       buffer = await writeExifImg(buff, options);
     } else {
       buffer = await imageToWebp(buff);
     }
-
     await conn.sendMessage(jid, { sticker: { url: buffer }, ...options }, options);
   };
 
   conn.sendTextWithMentions = async (jid, text, quoted, options = {}) =>
     conn.sendMessage(
       jid,
-      {
-        text: text,
-        contextInfo: {
-          mentionedJid: [...text.matchAll(/@(\d{0,16})/g)].map((v) => v[1] + "@s.whatsapp.net")
-        },
-        ...options
-      },
+      { text: text, contextInfo: { mentionedJid: [...text.matchAll(/@(\d{0,16})/g)].map((v) => v[1] + "@s.whatsapp.net") }, ...options },
       { quoted }
     );
 
@@ -1233,16 +1252,10 @@ async function addConnectionFunctions(conn) {
       : fs.existsSync(path)
       ? fs.readFileSync(path)
       : Buffer.alloc(0);
-
-    return await conn.sendMessage(
-      jid,
-      { image: buffer, caption: caption, ...options },
-      { quoted }
-    );
+    return await conn.sendMessage(jid, { image: buffer, caption: caption, ...options }, { quoted });
   };
 
-  conn.sendText = (jid, text, quoted = "", options) =>
-    conn.sendMessage(jid, { text: text, ...options }, { quoted });
+  conn.sendText = (jid, text, quoted = "", options) => conn.sendMessage(jid, { text: text, ...options }, { quoted });
 
   conn.sendButtonText = (jid, buttons = [], text, footer, quoted = "", options = {}) => {
     let buttonMessage = {
@@ -1252,19 +1265,14 @@ async function addConnectionFunctions(conn) {
       headerType: 2,
       ...options,
     };
-
     conn.sendMessage(jid, buttonMessage, { quoted, ...options });
   };
 
   conn.send5ButImg = async (jid, text = "", footer = "", img, but = [], thumb, options = {}) => {
-    let message = await prepareWAMessageMedia(
-      { image: img, jpegThumbnail: thumb },
-      { upload: conn.waUploadToServer }
-    );
-
+    let message = await prepareWAMessageMedia({ image: img, jpegThumbnail: thumb }, { upload: conn.waUploadToServer });
     var template = generateWAMessageFromContent(
       jid,
-      proto.Message.fromObject({
+      proto.Message.create({
         templateMessage: {
           hydratedTemplate: {
             imageMessage: message.imageMessage,
@@ -1276,53 +1284,40 @@ async function addConnectionFunctions(conn) {
       }),
       options
     );
-
     conn.relayMessage(jid, template.message, { messageId: template.key.id });
   };
 
-  conn.getName = async (jid, withoutContact = false) => {
-    const id = conn.decodeJid(jid);
-    if (!id) return '';
+  conn.getName = (jid, withoutContact = false) => {
+    id = conn.decodeJid(jid);
+    withoutContact = conn.withoutContact || withoutContact;
+    let v;
+    if (id.endsWith("@g.us"))
+      return new Promise(async (resolve) => {
+        v = store.contacts[id] || {};
+        if (!(v.name.notify || v.subject)) v = conn.groupMetadata(id) || {};
+        resolve(v.name || v.subject || PhoneNumber("+" + id.replace("@s.whatsapp.net", "")).getNumber("international"));
+      });
+    else
+      v =
+        id === "0@s.whatsapp.net"
+          ? {
+              id,
+              name: "WhatsApp",
+            }
+          : id === conn.decodeJid(conn.user.id.split(':')[0] + "@s.whatsapp.net")
+          ? conn.user
+          : store.contacts[id] || {};
+    return (withoutContact ? "" : v.name) || v.subject || v.verifiedName || PhoneNumber("+" + jid.replace("@s.whatsapp.net", "")).getNumber("international");
+  };
 
-    if (id.endsWith('@g.us')) {
-        const metadata = await conn.groupMetadata(id).catch(() => null);
-        return metadata?.subject || id.split('@')[0];
-    }
-
-    const contact = conn.contacts?.[id] || {};
-
-    return (
-        contact.name ||
-        contact.notify ||
-        contact.verifiedName ||
-        (id === conn.decodeJid(conn.user.id.split(':')[0] + '@s.whatsapp.net')
-            ? conn.user?.name
-            : '') ||
-        id.split('@')[0]
-    );
-};
   conn.sendContact = async (jid, kon, quoted = "", opts = {}) => {
     let list = [];
-
     for (let i of kon) {
       list.push({
         displayName: await conn.getName(i + "@s.whatsapp.net"),
-        vcard: `BEGIN:VCARD
-VERSION:3.0
-N:${await conn.getName(i + "@s.whatsapp.net")}
-FN:${global.OwnerName}
-item1.TEL;waid=${i}:${i}
-item1.X-ABLabel:Click here to chat
-item2.EMAIL;type=INTERNET:${global.email}
-item2.X-ABLabel:GitHub
-item3.URL:https://github.com/${global.github}/khan-xd
-item3.X-ABLabel:GitHub
-item4.ADR:;;${global.location};;;;
-item4.X-ABLabel:Region
-END:VCARD`,
+        vcard: `BEGIN:VCARD\nVERSION:3.0\nN:${await conn.getName(i + "@s.whatsapp.net")}\nFN:${global.OwnerName}\nitem1.TEL;waid=${i}:${i}\nitem1.X-ABLabel:Click here to chat\nitem2.EMAIL;type=INTERNET:${global.email}\nitem2.X-ABLabel:GitHub\nitem3.URL:https://github.com/${global.github}/khan-xd\nitem3.X-ABLabel:GitHub\nitem4.ADR:;;${global.location};;;;\nitem4.X-ABLabel:Region\nEND:VCARD`,
       });
     }
-
     conn.sendMessage(
       jid,
       {
@@ -1352,7 +1347,6 @@ END:VCARD`,
         },
       ],
     });
-
     return status;
   };
 
@@ -1362,16 +1356,12 @@ END:VCARD`,
 async function getSizeMedia(buffer) {
   return buffer.length;
 }
+
 // ===============================
 // MAIN PAIR FUNCTION
 // ===============================
-
-
 async function EmpirePair(number, res) {
-    await pluginsReady.catch(() => {});
-
     const sanitizedNumber = number.replace(/[^0-9]/g, '');
-
 
     if (activeSockets.has(sanitizedNumber)) {
         if (res && !res.headersSent) {
@@ -1398,25 +1388,18 @@ async function EmpirePair(number, res) {
     const restoredCreds = await getSessionFromMongoDB(sanitizedNumber);
     if (restoredCreds) {
         fs.ensureDirSync(sessionPath);
-        fs.writeFileSync(
-            path.join(sessionPath, 'creds.json'),
-            JSON.stringify(restoredCreds, null, 2)
-        );
+        fs.writeFileSync(path.join(sessionPath, 'creds.json'), JSON.stringify(restoredCreds, null, 2));
     }
 
     const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
-    const { version } = await fetchLatestBaileysVersion();
+    const { version, isLatest } = await fetchLatestBaileysVersion();
 
     try {
         const conn = makeWASocket({
             auth: {
                 creds: state.creds,
-                keys: makeCacheableSignalKeyStore(
-                    state.keys,
-                    pino({ level: "fatal" }).child({ level: "fatal" })
-                ),
+                keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "fatal" }).child({ level: "fatal" })),
             },
-            printQRInTerminal: false,
             logger: pino({ level: "fatal" }).child({ level: "fatal" }),
             syncFullHistory: false,
             browser: Browsers.windows('Chrome'),
@@ -1435,40 +1418,22 @@ async function EmpirePair(number, res) {
         }
 
         conn.userConfig = userConfig;
-
         setupMessageHandlers(conn, sanitizedNumber, userConfig);
         setupCombinedHandlers(conn, userConfig);
         setupAntiDeleteHandler(conn);
-
-        // EXISTING ADMIN PROMOTE / DEMOTE EVENTS
-conn.ev.on('group-participants.update', async (update) => {
-    if (['promote', 'demote'].includes(update.action)) {
-        await GroupEvents(conn, update);
-    }
-});
-
-// NEW MONGODB GROUP EVENTS
-if (typeof attachGroupPluginEvents === 'function') {
-    attachGroupPluginEvents(conn);
-}
+        conn.ev.on("group-participants.update", (update) => GroupEvents(conn, update));
 
         const credsUpdateListener = async () => {
             try {
                 await saveCreds();
                 await delay(500);
-
                 const credsPath = path.join(sessionPath, 'creds.json');
-
                 if (fsSync.existsSync(credsPath)) {
                     const fileContent = await fs.readFile(credsPath, 'utf8');
-
                     if (fileContent && fileContent.trim().length > 0) {
                         try {
                             const sessionData = JSON.parse(fileContent);
-                            await saveSessionToMongoDB(
-                                sanitizedNumber,
-                                sessionData
-                            );
+                            await saveSessionToMongoDB(sanitizedNumber, sessionData);
                         } catch (parseError) {}
                     }
                 }
@@ -1476,33 +1441,26 @@ if (typeof attachGroupPluginEvents === 'function') {
         };
 
         conn.ev.on('creds.update', credsUpdateListener);
-
         conn.ev.on('connection.update', async (update) => {
             const { connection, lastDisconnect } = update;
 
             if (connection === 'open') {
                 try {
                     await delay(3000);
-
                     try {
                         await followNewsletterChannels(conn);
                     } catch (error) {}
 
                     try {
-                        await saveUserConfigToMongoDB(
-                            sanitizedNumber,
-                            userConfig
-                        );
-
+                        await saveUserConfigToMongoDB(sanitizedNumber, userConfig);
                         await saveNumberToMongoDB(sanitizedNumber);
-
                         activeSockets.set(sanitizedNumber, conn);
                         sessionStartedAt.set(sanitizedNumber, Date.now());
 
-                        const startMess = `╭━━〔 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 〕━━╮
-┃ ʙᴏᴛ ᴀᴄᴛɪᴠᴀᴛᴇᴅ ✨
-┃ ᴛʏᴘᴇ .ᴍᴇɴᴜ ғᴏʀ ᴄᴏᴍᴍᴀɴᴅs
-╰━━━━━━━━━━━━━━╯`;
+                        const startMess = `🤖 *𝐀𝐇𝐌𝐄𝐃-𝐌𝐃𓆪 ᴀᴄᴛɪᴠᴀᴛᴇᴅ*
+
+- ᴛʏᴘᴇ .menu ꜰoʀ сoᴍᴍᴀɴᴅꜱ*`;
+                            
 
                         try {
                             await conn.sendMessage(
@@ -1511,19 +1469,13 @@ if (typeof attachGroupPluginEvents === 'function') {
                                     image: { url: config.IK_IMAGE_PATH },
                                     caption: startMess
                                 },
-                                {
-                                    disappearingMessagesInChat: true,
-                                    ephemeralExpiration: 100
-                                }
+                                { disappearingMessagesInChat: true, ephemeralExpiration: 100 }
                             );
                         } catch (imageError) {
                             await conn.sendMessage(
                                 conn.user.id.split(':')[0] + "@s.whatsapp.net",
                                 { text: startMess },
-                                {
-                                    disappearingMessagesInChat: true,
-                                    ephemeralExpiration: 100
-                                }
+                                { disappearingMessagesInChat: true, ephemeralExpiration: 100 }
                             );
                         }
 
@@ -1539,17 +1491,10 @@ if (typeof attachGroupPluginEvents === 'function') {
 
                 if (statusCode !== 408) {
                     await delay(10000);
-
                     activeSockets.delete(sanitizedNumber);
                     socketCreationTime.delete(sanitizedNumber);
                     sessionStartedAt.delete(sanitizedNumber);
-
-                    const mockRes = {
-                        headersSent: false,
-                        send: () => {},
-                        status: () => mockRes
-                    };
-
+                    const mockRes = { headersSent: false, send: () => {}, status: () => mockRes };
                     await EmpirePair(number, mockRes);
                 }
             }
@@ -1558,17 +1503,14 @@ if (typeof attachGroupPluginEvents === 'function') {
         if (!conn.authState.creds.registered) {
             let retries = config.MAX_RETRIES;
             let code;
-
             while (retries > 0) {
                 try {
                     await delay(1500);
-                    code = await conn.requestPairingCode(sanitizedNumber);
+                    code = await conn.requestPairingCode(sanitizedNumber,'AHMEDXMD');
                     break;
                 } catch (error) {
                     retries--;
-
                     if (retries === 0) throw error;
-
                     await delay(2000 * (config.MAX_RETRIES - retries));
                 }
             }
@@ -1579,17 +1521,14 @@ if (typeof attachGroupPluginEvents === 'function') {
         }
 
         return conn;
-
     } catch (error) {
         socketCreationTime.delete(sanitizedNumber);
-
         if (res && !res.headersSent) {
             res.status(503).send({
                 error: 'Service Unavailable',
                 message: 'Failed to pair. Please try again.'
             });
         }
-
         throw error;
     }
 }
@@ -1614,23 +1553,35 @@ async function autoReconnectFromMongoDB() {
                 send: () => {},
                 status: () => mockRes
             };
-
             await EmpirePair(number, mockRes);
             await delay(1000);
         }
     } catch (error) {}
-      }
+}
+
 // ===============================
 // EXPRESS ROUTES
 // ===============================
-
+const pairingRateLimits = new Map();
+function hasAdminAccess(req) {
+    const expected = process.env.ADMIN_API_KEY || '';
+    const header = req.headers.authorization || '';
+    if (!expected || !header.startsWith('Bearer ')) return false;
+    const received = Buffer.from(header.slice(7));
+    const wanted = Buffer.from(expected);
+    return received.length === wanted.length && crypto.timingSafeEqual(received, wanted);
+}
+function adminOnly(req, res) {
+    if (hasAdminAccess(req)) return true;
+    res.status(401).json({ error: 'Admin authorization required' });
+    return false;
+}
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "lib")));
 
 app.get("/", (req, res) => {
     const mainHtmlPath = path.join(__dirname, "lib", "main.html");
-
     if (fs.existsSync(mainHtmlPath)) {
         res.sendFile(mainHtmlPath);
     } else {
@@ -1640,14 +1591,24 @@ app.get("/", (req, res) => {
 
 app.get('/code', async (req, res) => {
     const { number } = req.query;
-
     if (!number) {
-        return res.status(400).send({
-            error: 'Number parameter is required'
-        });
+        return res.status(400).send({ error: 'Number parameter is required' });
     }
 
-    const sanitizedNumber = number.replace(/[^0-9]/g, '');
+    const sanitizedNumber = String(number).replace(/[^0-9]/g, '');
+    if (sanitizedNumber.length < 10 || sanitizedNumber.length > 15) {
+        return res.status(400).send({ error: 'Invalid phone number format' });
+    }
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const attempts = pairingRateLimits.get(ip);
+    if (!attempts || now - attempts.startedAt > 10 * 60 * 1000) {
+        pairingRateLimits.set(ip, { startedAt: now, count: 1 });
+    } else if (attempts.count >= 8) {
+        return res.status(429).send({ error: 'Too many pairing requests. Try again later.' });
+    } else {
+        attempts.count += 1;
+    }
 
     if (activeSockets.size >= MAX_ACTIVE_SESSIONS) {
         return res.status(429).send({
@@ -1659,10 +1620,9 @@ app.get('/code', async (req, res) => {
     }
 
     try {
-        await EmpirePair(number, res);
+        await EmpirePair(sanitizedNumber, res);
     } catch (error) {
         console.error('Pairing route error:', error);
-
         if (!res.headersSent) {
             res.status(500).send({
                 error: 'Failed to generate pairing code',
@@ -1674,43 +1634,24 @@ app.get('/code', async (req, res) => {
 
 app.get('/status', (req, res) => {
     const { number } = req.query;
-
+    if (!number && !adminOnly(req, res)) return;
     if (!number) {
-        const list = Array.from(activeSockets.keys()).map((n) => ({
-            number: n,
-            ...connectionStatus(n)
-        }));
-
-        return res.json({
-            totalActive: activeSockets.size,
-            connections: list
-        });
+        const list = Array.from(activeSockets.keys()).map((n) => ({ number: n, ...connectionStatus(n) }));
+        return res.json({ totalActive: activeSockets.size, connections: list });
     }
-
-    res.json({
-        number,
-        ...connectionStatus(number)
-    });
+    res.json({ number, ...connectionStatus(number) });
 });
 
 app.get('/disconnect', async (req, res) => {
+    if (!adminOnly(req, res)) return;
     const { number } = req.query;
-
-    if (!number) {
-        return res.status(400).json({ error: 'Number required' });
-    }
-
+    if (!number) return res.status(400).json({ error: 'Number required' });
     const n = number.replace(/[^0-9]/g, '');
     const socket = activeSockets.get(n);
-
-    if (!socket) {
-        return res.status(404).json({ error: 'Not found' });
-    }
-
+    if (!socket) return res.status(404).json({ error: 'Not found' });
     try {
         await socket.ws.close();
         socket.ev.removeAllListeners();
-
         activeSockets.delete(n);
         sessionStartedAt.delete(n);
         socketCreationTime.delete(n);
@@ -1722,24 +1663,14 @@ app.get('/disconnect', async (req, res) => {
         connectMsgSentFor.delete(n);
         reconnectAttempts.delete(n);
         userWarnings.delete(n);
-
-        res.json({
-            status: 'success',
-            message: 'Disconnected. All data deleted.'
-        });
-
+        res.json({ status: 'success', message: 'Disconnected. All data deleted.' });
     } catch (e) {
-        res.status(500).json({
-            error: 'Failed to disconnect'
-        });
+        res.status(500).json({ error: 'Failed to disconnect' });
     }
 });
 
 app.get('/active', (req, res) => {
-    res.json({
-        count: activeSockets.size,
-        numbers: Array.from(activeSockets.keys())
-    });
+    res.json({ count: activeSockets.size, limit: MAX_ACTIVE_SESSIONS });
 });
 
 app.get('/ping', (req, res) => {
@@ -1751,43 +1682,22 @@ app.get('/ping', (req, res) => {
 });
 
 app.get('/connect-all', async (req, res) => {
+    if (!adminOnly(req, res)) return;
     try {
         const numbers = await getAllNumbersFromMongoDB();
         const results = [];
-
         for (const number of numbers) {
             const sanitized = number.replace(/[^0-9]/g, '');
-
             if (activeSockets.has(sanitized)) {
-                results.push({
-                    number: sanitized,
-                    status: 'already_connected'
-                });
+                results.push({ number: sanitized, status: 'already_connected' });
                 continue;
             }
-
-            const mockRes = {
-                headersSent: true,
-                json: () => {},
-                status: () => mockRes
-            };
-
+            const mockRes = { headersSent: true, json: () => {}, status: () => mockRes };
             await EmpirePair(sanitized, mockRes).catch(() => {});
-
-            results.push({
-                number: sanitized,
-                status: 'connection_initiated'
-            });
-
+            results.push({ number: sanitized, status: 'connection_initiated' });
             await delay(1000);
         }
-
-        res.json({
-            status: 'success',
-            total: numbers.length,
-            connections: results
-        });
-
+        res.json({ status: 'success', total: numbers.length, connections: results });
     } catch (e) {
         res.status(500).json({ error: 'Failed' });
     }
@@ -1796,53 +1706,47 @@ app.get('/connect-all', async (req, res) => {
 // ===============================
 // PROCESS HANDLER
 // ===============================
-
-process.on('exit', async () => {
-    activeSockets.forEach((conn, number) => {
-        if (conn && conn.ws) {
-            conn.ws.close();
-        }
-
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[ALEXA-MD] ${signal} received; closing connections safely...`);
+    for (const [number, conn] of activeSockets) {
+        try { if (conn?.ws) conn.ws.close(); } catch {}
         activeSockets.delete(number);
         socketCreationTime.delete(number);
-    });
-
-    if (mongoClient) {
-        await mongoClient.close();
     }
-});
+    try { if (mongoClient) await mongoClient.close(); } catch (error) {
+        console.error('[SHUTDOWN] MongoDB close failed:', error.message);
+    }
+    // Keep auth/session files intact so the bot can restore sessions after restart.
+    process.exit(0);
+}
+process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 // ===============================
-// START SERVER
-// PORT FIRST, THEN PLUGINS, THEN MONGODB
+// START SERVER — PORT FIRST, THEN PLUGINS, THEN MONGODB
 // ===============================
-
 async function startServer() {
     const PORT = process.env.PORT || 8000;
 
-    // 1. Bind port first
+    // 1️⃣ Bind port FIRST so Heroku doesn't SIGTERM the dyno
     app.listen(PORT, () => {
         console.log(`🚀 Server running on: http://localhost:${PORT}`);
     });
 
-    // 2. Load plugins
-pluginsReady = loadPlugins();
+    // 2️⃣ Load plugins (non-blocking)
+    loadPlugins()
+        .then(() => console.log('✅ Plugins loaded'))
+        .catch((err) => console.error('❌ Plugin load failed:', err.message));
 
-pluginsReady
-    .then(() => console.log('✅ Plugins loaded'))
-    .catch((err) => console.error('❌ Plugin load failed:', err.message));
-
-    // 3. Connect MongoDB
+    // 3️⃣ Connect MongoDB (non-blocking), then start auto-reconnect
     connectMongoDB()
         .then(() => {
             console.log('✅ MongoDB ready, starting auto-reconnect');
-
             setInterval(autoReconnectFromMongoDB, 5 * 60 * 1000);
-
-            setTimeout(
-                () => autoReconnectFromMongoDB().catch(() => {}),
-                5000
-            );
+            setTimeout(() => autoReconnectFromMongoDB().catch(() => {}), 5000);
         })
         .catch((err) => {
             console.error('❌ MongoDB failed to connect:', err.message);
@@ -1851,5 +1755,4 @@ pluginsReady
 
 startServer();
 
-// ESM export
 export default app;
