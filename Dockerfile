@@ -1,24 +1,12 @@
+FROM node:22-bookworm-slim
 
-FROM node:20
-
-# 𝐀𝐋𝐄𝐗𝐀-𝐌𝐃 - Install required packages
 RUN apt-get update && \
-    apt-get install -y ffmpeg imagemagick webp && \
+    apt-get install -y --no-install-recommends ffmpeg imagemagick webp python3 make g++ && \
     rm -rf /var/lib/apt/lists/*
 
-# Set working directory
 WORKDIR /app
-
-# Copy package.json and install dependencies
 COPY package.json ./
-RUN npm install && npm install -g pm2 qrcode-terminal
-
-# Copy rest of the ALEXA-MD source code
+RUN npm install --omit=dev && npm install -g pm2
 COPY . .
-
-# Expose application port
-EXPOSE 5000
-
-# Start ALEXA-MD
+EXPOSE 8000
 CMD ["npm", "start"]
- 
