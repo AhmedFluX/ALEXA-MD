@@ -1,50 +1,23 @@
-
-// command.js
-
+// ALEXA-MD ESM command registry. Legacy CommonJS plugins can require this
+// module on Node.js >=22.12.0 (require(ESM) interoperability).
 const commands = [];
 
-function cmd(info, func) {
-    const data = info;
-
-    data.function = func;
-
-    if (!data.dontAddCommandList) {
-        data.dontAddCommandList = false;
-    }
-
-    if (!info.desc) {
-        info.desc = '';
-    }
-
-    if (!data.fromMe) {
-        data.fromMe = false;
-    }
-
-    if (!info.category) {
-        data.category = 'misc';
-    }
-
-    if (!info.filename) {
-        data.filename = 'Not Provided';
-    }
-
-    commands.push(data);
-
-    return data;
+export function cmd(info = {}, handler) {
+  if (typeof handler !== 'function') throw new TypeError('Command handler must be a function');
+  const data = { ...info, function: handler };
+  data.dontAddCommandList ??= false;
+  data.desc ??= '';
+  data.fromMe ??= false;
+  data.category ??= 'misc';
+  data.filename ??= 'Not Provided';
+  if (typeof data.pattern === 'string') data.pattern = data.pattern.toLowerCase();
+  if (Array.isArray(data.alias)) data.alias = data.alias.map(x => String(x).toLowerCase());
+  commands.push(data);
+  return data;
 }
 
-export {
-    cmd,
-    cmd as AddCommand,
-    cmd as Function,
-    cmd as Module,
-    commands
-};
-
-export default {
-    cmd,
-    AddCommand: cmd,
-    Function: cmd,
-    Module: cmd,
-    commands
-};
+export const AddCommand = cmd;
+export const Function = cmd;
+export const Module = cmd;
+export { commands };
+export default { cmd, AddCommand, Function, Module, commands };
