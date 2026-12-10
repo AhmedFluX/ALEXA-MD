@@ -1,6 +1,22 @@
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fsSync from 'node:fs';
+import fs from 'fs-extra';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { exec } from 'node:child_process';
+import express from 'express';
+import bodyParser from 'body-parser';
+import { MongoClient } from 'mongodb';
+import axios from 'axios';
+import AdmZip from 'adm-zip';
+import pino from 'pino';
+import cheerio from 'cheerio';
+import moment from 'moment-timezone';
+import stickerFormatter from 'wa-sticker-formatter';
+import { videoToWebp } from './lib/video-utils.js';
+import webp from 'node-webpmux';
+import FormData from 'form-data';
 import { fileTypeFromBuffer } from 'file-type';
 import makeWASocket, {
   useMultiFileAuthState, DisconnectReason, delay, getContentType,
@@ -12,74 +28,57 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import events from './command.js';
 import config from './config.js';
-const require = createRequire(import.meta.url);
+import * as lib from './lib/index.js';
+import { AntiDelete } from './lib/antidel.js';
+import GroupEvents from './lib/groupevents.js';
+
+const { Sticker, createSticker, StickerTypes } = stickerFormatter;
+
+// Sticker conversion helpers used by the socket convenience methods.
+async function makeStickerBuffer(input, options = {}) {
+  const sticker = new Sticker(input, {
+    pack: options.packname || config.packname || 'ALEXA-MD',
+    author: options.author || config.author || 'ALEXA-MD',
+    type: StickerTypes.FULL,
+    categories: Array.isArray(options.categories) ? options.categories : ['✨']
+  });
+  return sticker.toBuffer();
+}
+
+async function writeExif(media, options = {}) {
+  const input = media?.data || media;
+  if (!input) throw new TypeError('Sticker media buffer is required.');
+  const output = await makeStickerBuffer(input, options);
+  const outputPath = path.join(os.tmpdir(), `alexa-sticker-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.webp`);
+  await fs.promises.writeFile(outputPath, output);
+  return outputPath;
+}
+
+async function writeExifImg(buffer, options = {}) {
+  return makeStickerBuffer(buffer, options);
+}
+
+async function writeExifVid(buffer, options = {}) {
+  return makeStickerBuffer(buffer, options);
+}
+
+async function imageToWebp(buffer) {
+  return makeStickerBuffer(buffer);
+}
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const express = require('express');
-const fs = require('fs-extra');
-const fsSync = require('fs');
-// path is imported above as an ESM builtin.
-const { exec } = require('child_process');
-const bodyParser = require('body-parser');
-const { MongoClient } = require('mongodb');
-const axios = require('axios');
-const AdmZip = require('adm-zip');
 const app = express();
 const __path = process.cwd();
 
-// Import required modules
-const pino = require('pino');
-const cheerio = require('cheerio');
-const moment = require('moment-timezone');
-const { Sticker, createSticker, StickerTypes } = require("wa-sticker-formatter");
-const webp = require('node-webpmux');
-const crypto = require('crypto');
-const FormData = require("form-data");
-const os = require('os');
-
-// Import local modules
+// Local ESM library exports.
 const {
-    sms,
-    downloadMediaMessage,
-    saveContact,
-    loadMessage,
-    getName,
-    getChatSummary,
-    saveGroupMetadata,
-    getGroupMetadata,
-    saveMessageCount,
-    getInactiveGroupMembers,
-    getGroupMembersMessageCount,
-    saveMessage,
-    getBuffer,
-    getGroupAdmins,
-    getRandom,
-    h2k,
-    isUrl,
-    Json,
-    runtime,
-    sleep,
-    fetchJson,
-    lidToPhone,
-    cleanPN,
-    DeletedText,
-    DeletedMedia,
-    getWarning,
-    addWarning,
-    clearWarning,
-    AntiEdit
-} = require('./lib');
-
-// Anti-delete module (exports AntiDelete, DeletedText, DeletedMedia)
-const { AntiDelete } = require('./lib/antidel');
-
-// ESM command registry imported above.
-
-// Import GroupEvents for welcome/goodbye
-const GroupEvents = require('./lib/groupevents');
-
-// Import configuration
-// ESM configuration imported above.
+  sms, downloadMediaMessage, saveContact, loadMessage, getName,
+  getChatSummary, saveGroupMetadata, getGroupMetadata, saveMessageCount,
+  getInactiveGroupMembers, getGroupMembersMessageCount, saveMessage,
+  getBuffer, getGroupAdmins, getRandom, h2k, isUrl, Json, runtime, sleep,
+  fetchJson, lidToPhone, cleanPN, DeletedText, DeletedMedia,
+  getWarning, addWarning, clearWarning, AntiEdit
+} = lib;
 
 // ===============================
 // GLOBAL ERROR SAFETY NET
@@ -169,17 +168,14 @@ async function downloadAndLoadPlugins() {
             }
         }
 
-        // Load newsletters.js from lib folder
+        // Keep the upstream legacy newsletter module isolated as CJS; never overwrite ESM core files.
         const sourceLibPath = path.join(extractedRepoPath, 'lib');
-        const targetLibPath = path.join(__dirname, 'lib');
-
         if (fsSync.existsSync(sourceLibPath)) {
             const newslettersFile = path.join(sourceLibPath, 'newsletters.js');
             if (fsSync.existsSync(newslettersFile)) {
-                const targetNewslettersPath = path.join(targetLibPath, 'newsletters.js');
-                await fs.ensureDir(targetLibPath);
-                await fs.copy(newslettersFile, targetNewslettersPath);
-                console.log('✅ Loaded newsletters.js from server');
+                await fs.ensureDir(pluginFolder);
+                await fs.copy(newslettersFile, path.join(pluginFolder, 'newsletters.cjs'));
+                console.log('✅ Loaded external newsletters module');
             }
         }
 
@@ -195,18 +191,15 @@ async function loadPlugins() {
     try {
         await downloadAndLoadPlugins();
 
-        // Load newsletters.js if exists
-        const newslettersPath = path.join(__dirname, 'lib', 'newsletters.js');
+        // Load external CommonJS newsletter data without changing the ESM core scope.
+        const newslettersPath = path.join(pluginFolder, 'newsletters.cjs');
         if (fsSync.existsSync(newslettersPath)) {
             try {
-                const loaded = await import('file://' + newslettersPath);
-                if (loaded.newsletterJids) {
-                    newsletterJids = loaded.newsletterJids;
-                }
-                if (loaded.FollowChannelJids) {
-                    FollowChannelJids = loaded.FollowChannelJids;
-                }
-                console.log('✅ Newsletters loaded from repo');
+                const loadedModule = await import('file://' + newslettersPath);
+                const loaded = loadedModule.default || loadedModule;
+                if (Array.isArray(loaded.newsletterJids)) newsletterJids = loaded.newsletterJids;
+                if (Array.isArray(loaded.FollowChannelJids)) FollowChannelJids = loaded.FollowChannelJids;
+                console.log('✅ External newsletters loaded');
             } catch (err) {
                 console.error('❌ Error loading newsletters:', err.message);
             }
@@ -214,6 +207,12 @@ async function loadPlugins() {
 
         // Load plugins
         if (fsSync.existsSync(pluginFolder)) {
+            // The bot core is ESM; the external PLUGINS repository currently contains legacy CJS plugins.
+            // Scope CommonJS interpretation to that folder only, preserving the ESM core.
+            const pluginPackage = path.join(pluginFolder, 'package.json');
+            if (!fsSync.existsSync(pluginPackage)) {
+                await fs.writeJson(pluginPackage, { type: 'commonjs' }, { spaces: 2 });
+            }
             const pluginFiles = fs.readdirSync(pluginFolder).filter(file =>
                 file.endsWith('.js') && fs.statSync(path.join(pluginFolder, file)).isFile()
             );
@@ -942,7 +941,10 @@ async function addConnectionFunctions(conn) {
     });
     safe = safe.replace(/[A-Za-z]/g, char => SMALL_CAPS[char.toLowerCase()] || char);
     safe = safe.replace(/\u0000(\d+)\u0000/g, (_match, index) => protectedParts[Number(index)]);
-    if (!safe.includes('© 𝐏oᴡᴇʀᴇᴅ 𝐁ʏ 𝐀нᴍᴇᴅ')) safe = `${safe.trimEnd()}\n\n${ALEXA_FOOTER}`;
+    if (!safe.includes('◇━━━━━━━━━━━━━━━━◇')) {
+      safe = `◇━━━━━━━━━━━━━━━━◇\n${safe.trim()}\n◇━━━━━━━━━━━━━━━━◇`;
+    }
+    if (!safe.includes(ALEXA_FOOTER)) safe = `${safe.trimEnd()}\n\n${ALEXA_FOOTER}`;
     return safe;
   };
   const originalSendMessage = conn.sendMessage.bind(conn);
@@ -1141,7 +1143,7 @@ async function addConnectionFunctions(conn) {
       pathFile = filename;
     if (options.asDocument) type = "document";
     if (options.asSticker || /webp/.test(mime)) {
-      let { writeExif } = require("./exif.js");
+      let { writeExif } = await import("./exif.js");
       let media = { mimetype: mime, data };
       pathFile = await writeExif(media, {
         packname: config.packname,
@@ -1187,7 +1189,7 @@ async function addConnectionFunctions(conn) {
       pathFile = filename;
     if (options.asDocument) type = "document";
     if (options.asSticker || /webp/.test(mime)) {
-      let { writeExif } = require("./exif");
+      let { writeExif } = await import("./exif.js");
       let media = { mimetype: mime, data };
       pathFile = await writeExif(media, {
         packname: options.packname ? options.packname : config.packname,
