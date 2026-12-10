@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { cmd, commands, AddCommand, Function as FunctionAlias, Module } from '../command.js';
+assert.equal(typeof cmd, 'function');
+assert.equal(AddCommand, cmd);
+assert.equal(FunctionAlias, cmd);
+assert.equal(Module, cmd);
+const before = commands.length;
+const entry = cmd({ pattern: 'ALEXA_BRIDGE_TEST', desc: 'bridge test' }, async () => {});
+assert.equal(commands.length, before + 1);
+assert.equal(entry.pattern, 'alexa_bridge_test');
+assert.equal(entry.desc, 'bridge test');
+commands.pop();
+console.log('[ALEXA-MD] ESM command/plugin bridge test passed.');
