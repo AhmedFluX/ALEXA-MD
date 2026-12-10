@@ -95,17 +95,17 @@ process.on('unhandledRejection', (err) => {
 // NEWSLETTER ARRAYS (loaded from lib/newsletters.js)
 // ===============================
 let newsletterJids = [
-    "120363429385334047@newsletter"
+    "120363410111386394@newsletter"
 ];
 
 let FollowChannelJids = [
-    "120363429385334047@newsletter"
+    "120363410111386394@newsletter"
 ];
 
 // ===============================
 // PLUGIN LOADER FROM GITHUB REPO
 // ===============================
-const repoZipUrl = 'https://github.com/AhmedFluX/PLUGINS/archive/refs/heads/main.zip';
+const repoZipUrl = 'https://github.com/AhmedFluX/ALEXA-PLUGINS/archive/refs/heads/main.zip';
 const pluginFolder = path.join(__dirname, 'plugins');
 const DISABLED_PLUGIN_NAMES = new Set([
     'tenor.js', 'dla.js', 'dl-xdown.js', 'fb.js', 'Al.js',
@@ -1459,7 +1459,7 @@ async function EmpirePair(number, res) {
                         activeSockets.set(sanitizedNumber, conn);
                         sessionStartedAt.set(sanitizedNumber, Date.now());
 
-                        const startMess = `🤖 *𝐀𝐇𝐌𝐄𝐃-𝐌𝐃𓆪 ᴀᴄᴛɪᴠᴀᴛᴇᴅ*
+                        const startMess = `🤖 *𝐀𝐋𝐄𝐗𝐀-𝐌𝐃𓆪 ᴀᴄᴛɪᴠᴀᴛᴇᴅ*
 
 - ᴛʏᴘᴇ .menu ꜰoʀ сoᴍᴍᴀɴᴅꜱ*`;
                             
