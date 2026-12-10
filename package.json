@@ -1,6 +1,6 @@
 {
   "name": "alexa-md",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "ALEXA-MD WhatsApp Multi-Device Bot",
   "main": "index.js",
   "scripts": {
@@ -9,8 +9,8 @@
     "stop": "pm2 stop ALEXA-MD",
     "restart": "pm2 restart ALEXA-MD",
     "dev": "node --watch index.js",
-    "check": "node --check index.js && node --check command.js && node --check config.js",
-    "check:all": "node --check index.js && node --check command.js && node --check config.js && node scripts/check-all.cjs && node scripts/test-plugin-bridge.cjs"
+    "check": "node --check index.js && node --check command.js && node --check config.js && node --check scripts/check-all.js && node --check scripts/test-plugin-bridge.js",
+    "check:all": "npm run check && node scripts/check-all.js && node scripts/test-plugin-bridge.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.2.0",
