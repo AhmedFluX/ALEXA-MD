@@ -8,5 +8,6 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev && npm install -g pm2
 COPY . .
+RUN npm run check
 EXPOSE 8000
 CMD ["npm", "start"]
