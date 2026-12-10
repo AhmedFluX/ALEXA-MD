@@ -1,30 +1,40 @@
-
 {
-  "name": "𝐀𝐋𝐄𝐗𝐀-𝐌𝐃",
-  "description": "𝐉ᴀᴠᴀꜱᴄʀɪᴘᴛ 𝐖ʜᴀᴛsᴀᴘᴘ 𝐁ᴏᴛ 𝐌ᴀᴅᴇ 𝐁ʏ 𝐀нᴍᴇᴅ",
+  "name": "ALEXA-MD",
+  "description": "ALEXA-MD WhatsApp Multi-Device Bot",
   "logo": "https://files.catbox.moe/x2f099.jpg",
   "keywords": [
-    "𝐀𝐋𝐄𝐗𝐀-𝐌𝐃",
-    "𝐀𝐋𝐄𝐗𝐀-𝐁𝚶𝐓",
-    "𝐖ʜᴀᴛsᴀᴘᴘ-𝐁ᴏᴛ"
+    "ALEXA-MD",
+    "WhatsApp Bot",
+    "Multi Device"
   ],
   "success_url": "/",
+  "stack": "container",
   "env": {
     "MONGODB_URL": {
-      "description": "MongoDB connection string for database storage",
-      "required": false
+      "description": "MongoDB connection string (set privately in host settings)",
+      "required": true
     },
     "DB_NAME": {
-      "description": "Database name for MongoDB (default: alexamd-x0)",
+      "description": "MongoDB database name",
       "required": false,
-      "value": "alexamd-x0"
+      "value": "alexa-md"
+    },
+    "OWNER_NUMBER": {
+      "description": "Owner WhatsApp number with country code, digits only",
+      "required": true
+    },
+    "OWNER_NAME": {
+      "description": "Owner display name",
+      "required": false,
+      "value": "Ahmed"
+    },
+    "SUDO_NUMBERS": {
+      "description": "Comma-separated trusted admin numbers",
+      "required": false
+    },
+    "ADMIN_API_KEY": {
+      "description": "Strong secret key for protected admin API routes",
+      "required": true
     }
-  },
-  "buildpacks": [
-    {
-      "url": "https://github.com/heroku/heroku-buildpack-nodejs.git"
-    }
-  ],
-  "stack": "heroku-24"
+  }
 }
- 
